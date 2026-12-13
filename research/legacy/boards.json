@@ -1,0 +1,374 @@
+{
+  "2": {
+    "company": "Unifi Aviation",
+    "platform": "Avature",
+    "board": "https://careers.unifiservice.com/careers",
+    "feed": null
+  },
+  "3": {
+    "company": "University of Oklahoma Health Sciences Center",
+    "platform": "PageUp",
+    "board": "https://jobs.ou.edu/jobs/search/all",
+    "feed": null
+  },
+  "7": {
+    "company": "Adventist Health System/Sunbelt",
+    "platform": "Workday",
+    "board": "https://adventhealth.wd12.myworkdayjobs.com/en-US/AH_External_Career_Site",
+    "feed": null
+  },
+  "10": {
+    "company": "Administrators of the Tulane Educational Fund",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://tulane-ibqejb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs",
+    "feed": null
+  },
+  "11": {
+    "company": "APL Logistics Americas",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://hcut.fa.ap2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/Careers/jobs",
+    "feed": null
+  },
+  "12": {
+    "company": "NORTHWELL HEALTH",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://jobs.northwell.edu/job-search-results/",
+    "feed": null
+  },
+  "13": {
+    "company": "Shelby County Government",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://iayzqy.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs",
+    "feed": null
+  },
+  "14": {
+    "company": "AAA Life Insurance Company",
+    "platform": "iCIMS",
+    "board": "https://careers-aaalife.icims.com/jobs/search?hashed=-625916563",
+    "feed": null
+  },
+  "16": {
+    "company": "University of New Mexico",
+    "platform": "Cornerstone",
+    "board": "https://unm.csod.com/ux/ats/careersite/18/home?c=unm&cfdd%5B0%5D%5Bid%5D=255&cfdd%5B0%5D%5Boptions%5D%5B0%5D=1916",
+    "feed": null
+  },
+  "17": {
+    "company": "Swire Pacific Holdings",
+    "platform": "Dayforce",
+    "board": "https://jobs.dayforcehcm.com/swirecc/CANDIDATEPORTAL",
+    "feed": null
+  },
+  "18": {
+    "company": "MaineHealth",
+    "platform": "Jobvite",
+    "board": "https://www.careersatmainehealth.org/search/jobs",
+    "feed": null
+  },
+  "20": {
+    "company": "The College of William and Mary",
+    "platform": "Workday",
+    "board": "https://williammary.wd12.myworkdayjobs.com/WM",
+    "feed": null
+  },
+  "21": {
+    "company": "Americold Logistics",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://careers.americold.com/jobs",
+    "feed": null
+  },
+  "24": {
+    "company": "Visiting Nurse Service of New York",
+    "platform": "iCIMS",
+    "board": "https://jobs.vnshealth.org/careers-home/jobs",
+    "feed": null
+  },
+  "25": {
+    "company": "Sarasota County Government",
+    "platform": "Workday",
+    "board": "https://scgov.wd5.myworkdayjobs.com/en-US/SCGOV",
+    "feed": null
+  },
+  "26": {
+    "company": "Wilmington University",
+    "platform": "Taleo Business Edition",
+    "board": "https://phh.tbe.taleo.net/phh02/ats/careers/v2/searchResults?cws=51&org=WILMU",
+    "feed": null
+  },
+  "27": {
+    "company": "Oticon",
+    "platform": "iCIMS",
+    "board": "https://careers.us.demant.com/jobs",
+    "feed": null
+  },
+  "29": {
+    "company": "Massachusetts Bay Transportation Authority",
+    "platform": "GovernmentJobs / NEOGOV",
+    "board": "https://www.governmentjobs.com/careers/mbtama",
+    "feed": null
+  },
+  "30": {
+    "company": "VCU Health System Authority",
+    "platform": "Workday",
+    "board": "https://vcuhealth.wd1.myworkdayjobs.com/VCUHealth_careers",
+    "feed": null
+  },
+  "31": {
+    "company": "City of Memphis",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://eeim.fa.us2.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CMEM/jobs",
+    "feed": null
+  },
+  "32": {
+    "company": "Detroit Diesel",
+    "platform": "Workday",
+    "board": "https://dtna.wd5.myworkdayjobs.com/DTNA_external",
+    "feed": null
+  },
+  "33": {
+    "company": "University of St. Thomas",
+    "platform": "iCIMS",
+    "board": "https://staffemployment-stthomas.icims.com/jobs/search?hashed=-435746366&searchCategory=&searchLocation=&ss=1",
+    "feed": null
+  },
+  "35": {
+    "company": "enFocus",
+    "platform": "Trakstar Hire",
+    "board": "https://enfocus.hire.trakstar.com/",
+    "feed": null
+  },
+  "38": {
+    "company": "LS Cable & System U.S.A",
+    "platform": "ADP Workforce Now",
+    "board": "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?ccId=19000101_000001&cid=5fed8ec0-5561-48d6-8c54-305c94ca6774&lang=en_US&selectedMenuKey=CurrentOpenings&source=EN",
+    "feed": null
+  },
+  "39": {
+    "company": "Community Health System",
+    "platform": "iCIMS",
+    "board": "https://jobs.communityhealthsystem.org/jobs",
+    "feed": null
+  },
+  "40": {
+    "company": "Lehigh University",
+    "platform": "PageUp",
+    "board": "https://careers.pageuppeople.com/865/cw/en-us/listing",
+    "feed": null
+  },
+  "41": {
+    "company": "EverCommerce Solutions",
+    "platform": "Workday",
+    "board": "https://evercommerce.wd1.myworkdayjobs.com/en-US/evercommerce_careers",
+    "feed": null
+  },
+  "42": {
+    "company": "Amica Mutual Insurance Company",
+    "platform": "Workday",
+    "board": "https://amica.wd503.myworkdayjobs.com/CareersAmica",
+    "feed": null
+  },
+  "47": {
+    "company": "Bronson Health Care Group",
+    "platform": "Workday",
+    "board": "https://bronsonhg.wd1.myworkdayjobs.com/en-US/newhires",
+    "feed": null
+  },
+  "48": {
+    "company": "Kansas State University",
+    "platform": "PageUp",
+    "board": "https://careers.k-state.edu/jobs/search",
+    "feed": null
+  },
+  "49": {
+    "company": "SelectHealth",
+    "platform": "Workday",
+    "board": "https://imh.wd108.myworkdayjobs.com/IntermountainCareers?hiringCompany=abf653ea477c01e03924d7b692007f0a",
+    "feed": null
+  },
+  "52": {
+    "company": "Ultradent Products",
+    "platform": "Workday",
+    "board": "https://ultradent.wd1.myworkdayjobs.com/careers",
+    "feed": null
+  },
+  "55": {
+    "company": "Speed Xpress",
+    "platform": "Rippling",
+    "board": "https://ats.rippling.com/speed-xpress-inc/jobs",
+    "feed": null
+  },
+  "57": {
+    "company": "Nordson",
+    "platform": "Workday",
+    "board": "https://nordsonhcm.wd501.myworkdayjobs.com/nordsoncareers",
+    "feed": null
+  },
+  "58": {
+    "company": "United HealthCare Services",
+    "platform": "Taleo",
+    "board": "https://careers.unitedhealthgroup.com/en/search-jobs",
+    "feed": null
+  },
+  "61": {
+    "company": "Georgetown University",
+    "platform": "Workday",
+    "board": "https://georgetown.wd1.myworkdayjobs.com/Georgetown_Admin_Careers",
+    "feed": null
+  },
+  "62": {
+    "company": "Temple University--A Commonwealth University",
+    "platform": "Taleo",
+    "board": "https://temple.taleo.net/careersection/tu_ex_staff/jobsearch.ftl",
+    "feed": null
+  },
+  "63": {
+    "company": "Springs Window Fashions",
+    "platform": "iCIMS",
+    "board": "https://careers-springswindowfashions.icims.com/jobs/search?hashed=-435626302&ss=1",
+    "feed": null
+  },
+  "64": {
+    "company": "Montefiore Medical Center",
+    "platform": "Workday",
+    "board": "https://montefiore.wd12.myworkdayjobs.com/MMC",
+    "feed": null
+  },
+  "65": {
+    "company": "DataLab USA",
+    "platform": "Lever",
+    "board": "https://jobs.lever.co/datalabusa",
+    "feed": "https://api.lever.co/v0/postings/datalabusa?mode=json"
+  },
+  "67": {
+    "company": "Premier Bankcard",
+    "platform": "Workday",
+    "board": "https://firstpremier.wd503.myworkdayjobs.com/PREMIER_Careers",
+    "feed": null
+  },
+  "68": {
+    "company": "Missouri State University",
+    "platform": "PeopleAdmin",
+    "board": "https://jobs.missouristate.edu/",
+    "feed": null
+  },
+  "71": {
+    "company": "Ochsner Clinic Foundation",
+    "platform": "Workday",
+    "board": "https://ochsner.wd1.myworkdayjobs.com/en-US/ochsner",
+    "feed": null
+  },
+  "72": {
+    "company": "Dallas Independent School District",
+    "platform": "Taleo",
+    "board": "https://aa142.taleo.net/careersection/ext/jobsearch.ftl",
+    "feed": null
+  },
+  "75": {
+    "company": "BOISE STATE UNIVERSITY",
+    "platform": "PageUp",
+    "board": "https://jobs.boisestate.edu/jobs/search",
+    "feed": null
+  },
+  "77": {
+    "company": "Christiana Care Health Services",
+    "platform": "Workday",
+    "board": "https://christianacare.wd5.myworkdayjobs.com/en-US/CCHS",
+    "feed": null
+  },
+  "78": {
+    "company": "OOCL (USA)",
+    "platform": "ADP Workforce Now",
+    "board": "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?ccId=19000101_000001&cid=f5e3fd3a-da04-42df-a0be-16c558c31e2b&lang=en_US&type=JS",
+    "feed": null
+  },
+  "79": {
+    "company": "MSA Worldwide",
+    "platform": "iCIMS",
+    "board": "https://careers.msasafety.com/jobs",
+    "feed": null
+  },
+  "81": {
+    "company": "Capital One, National Association",
+    "platform": "Workday",
+    "board": "https://capitalone.wd12.myworkdayjobs.com/en-US/Capital_One",
+    "feed": null
+  },
+  "82": {
+    "company": "Flexport",
+    "platform": "Greenhouse",
+    "board": "https://job-boards.greenhouse.io/flexport",
+    "feed": "https://boards-api.greenhouse.io/v1/boards/flexport/jobs?content=true"
+  },
+  "83": {
+    "company": "Chicago Public Schools",
+    "platform": "Taleo",
+    "board": "https://cpsk12il.taleo.net/careersection/3/jobsearch.ftl?lang=en",
+    "feed": null
+  },
+  "84": {
+    "company": "University of Colorado",
+    "platform": "Avature",
+    "board": "https://jobs.colorado.edu/",
+    "feed": null
+  },
+  "85": {
+    "company": "Eisai",
+    "platform": "Workday",
+    "board": "https://eisai.wd5.myworkdayjobs.com/en-US/eisai",
+    "feed": null
+  },
+  "86": {
+    "company": "Ally Bank",
+    "platform": "Workday",
+    "board": "https://ally.wd1.myworkdayjobs.com/en-US/Ally",
+    "feed": null
+  },
+  "88": {
+    "company": "University of Pittsburgh",
+    "platform": "Taleo",
+    "board": "https://cfopitt.taleo.net/careersection/pitt_staff_external/jobsearch.ftl?lang=en&portal=14200023232+",
+    "feed": null
+  },
+  "89": {
+    "company": "Mediterranean Shipping Company (USA)",
+    "platform": "Cornerstone",
+    "board": "https://msc.csod.com/ux/ats/careersite/4/home?c=msc",
+    "feed": null
+  },
+  "90": {
+    "company": "Choctaw Nation of Oklahoma",
+    "platform": "Oracle Recruiting Cloud",
+    "board": "https://careers.choctawnation.com/jobs/",
+    "feed": null
+  },
+  "91": {
+    "company": "Siemens Healthcare Diagnostics",
+    "platform": "Workday",
+    "board": "https://onehealthineers.wd3.myworkdayjobs.com/en-US/SHSJB",
+    "feed": null
+  },
+  "92": {
+    "company": "Silverxis",
+    "platform": "Zoho Recruit",
+    "board": "https://silverxis.zohorecruit.com/jobs/careers",
+    "feed": null
+  },
+  "93": {
+    "company": "SOLIZE USA",
+    "platform": "JobDiva",
+    "board": "https://www1.jobdiva.com/portal/?a=75jdnwdhli0mfq34k3okfoa9yeefs60741clvor2358o3779r2rduyg9z1th8oqh&compid=0#/",
+    "feed": null
+  },
+  "95": {
+    "company": "Asta CRS",
+    "platform": "SmartRecruiters",
+    "board": "https://careers.smartrecruiters.com/AstaCRSInc1",
+    "feed": "https://api.smartrecruiters.com/v1/companies/AstaCRSInc1/postings"
+  },
+  "97": {
+    "company": "Rootshell Enterprise Technologies",
+    "platform": "SmartRecruiters",
+    "board": "https://rootshellinc.com/careers/",
+    "feed": "https://api.smartrecruiters.com/v1/companies/RootshellEnterpriseTechnologies/postings"
+  }
+}

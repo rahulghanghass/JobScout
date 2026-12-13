@@ -1,0 +1,17 @@
+{
+  "python": {
+    "seconds": 0.4179,
+    "peak_MiB": 29.37,
+    "exit": 0,
+    "log": "",
+    "postings": 0,
+    "us": 0,
+    "failed_boards": 2,
+    "errors": [
+      "<urlopen error [Errno 11001] getaddrinfo failed>",
+      "<urlopen error [Errno 11001] getaddrinfo failed>"
+    ],
+    "coverage": {}
+  },
+  "rust": "No release executable"
+}

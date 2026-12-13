@@ -1,0 +1,8 @@
+.venv/
+target/
+runs/
+__pycache__/
+*.pyc
+checkpoints.db
+*.log
+

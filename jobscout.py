@@ -1,0 +1,126 @@
+"""Pilot CLI. Use from a writable extraction with Python 3.11+."""
+import argparse,json,os,sqlite3,subprocess,sys,shutil,tempfile,zipfile,hashlib
+from pathlib import Path
+from datetime import datetime,timezone
+from contextlib import closing
+
+ROOT=Path(__file__).resolve().parent
+os.chdir(ROOT)
+EXE=ROOT/'target'/'release'/('scout.exe' if os.name=='nt' else 'scout')
+PY=sys.executable
+ENV=dict(os.environ,PYTHON=PY,PYTHONUTF8='1',PYTHONDONTWRITEBYTECODE='1')
+OUT=ROOT/'runs'
+def run(*args,env=None,**kwargs):
+    print('>',*args,flush=True)
+    return subprocess.run(args,env=env or ENV,check=True,**kwargs)
+def isolated(folder):
+    return dict(ENV,SCOUT_DB=str(folder/'history.sqlite'),SCOUT_QUEUE=str(folder/'checkpoints.db'),
+                SCOUT_REPORT=str(folder/'results.xlsx'),SCOUT_METRICS=str(folder/'benchmark.json'))
+def require(ok,msg):
+    if not ok:raise RuntimeError(msg)
+def integrity():
+    for s in Path('SHA256SUMS.txt').read_text().splitlines():
+        digest,name=s.split('  ',1)
+        require(hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,'Changed file '+name)
+    print('Packaged files match the original manifest.')
+def check_db(path,initial=False):
+    with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as d:
+        require(d.execute('pragma integrity_check').fetchone()[0]=='ok','SQLite check failed')
+        counts=[d.execute('select count(*) from '+t).fetchone()[0] for t in ['jobs','active_us','vacancies','runs','events']]
+        require(counts==([241,117,79,2,241] if initial else [262,117,79,25,503]),str(counts))
+        require(d.execute("select count(*) from active_us where original is not null").fetchone()[0]==103,'Clock count')
+        print('Checked jobs, US postings, groups, runs, events',counts)
+def demo():
+    check_db('history.sqlite')
+    dest=OUT/'demo'
+    dest.mkdir(parents=True,exist_ok=True)
+    env=isolated(dest)
+    run(PY,'-m','unittest','discover','-v',env=env)
+    run(PY,'test_pilot.py',cwd=ROOT/'research'/'legacy',env=env)
+    run(PY,'history.py','replay',env=env)
+    check_db(env['SCOUT_DB'])
+    run(PY,'report.py',env=env)
+    with zipfile.ZipFile(env['SCOUT_REPORT']) as z:
+        require(z.testzip() is None and b'Change log' in z.read('xl/workbook.xml'),'Workbook failure')
+    print('Offline demo passed. Open',env['SCOUT_REPORT'])
+def build():
+    require(shutil.which('cargo') and shutil.which('rustc'),'Rust stable and Cargo are required. See START_HERE.md.')
+    locked=['--locked'] if Path('Cargo.lock').exists() else []
+    run('cargo','test',*locked)
+    run('cargo','build','--release','--locked')
+    parity()
+def parity():
+    require(EXE.is_file(),'Run the Rust build first.')
+    dest=OUT/'validation'
+    dest.mkdir(parents=True,exist_ok=True)
+    env=isolated(dest)
+    run(PY,'compare.py',env=env)
+    data=json.loads(Path(env['SCOUT_METRICS']).read_text())
+    for lang in ('python','rust'):
+        r=data[lang]
+        require(r['exit']==0 and r['postings']==241 and r['us']==117 and r['failed_boards']==0,lang+' replay failed')
+    require(data['shared']==241 and not data['id_mismatches'] and len(data['mismatches'])==10
+        and not any(data['mismatches'].values()),'Field differences. Inspect runs/validation/benchmark.json')
+    with tempfile.TemporaryDirectory() as tmp:
+        v=isolated(Path(tmp))
+        # Stage one uncommitted payload exactly as a stopped bridge would leave it.
+        from history import old_adapter,read
+        batch=old_adapter(read('first.json')[0])
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as d:
+            d.execute('create table queue(k text primary key,payload text,done integer)')
+            d.execute("insert into queue values(?,?,0)",('test/'+str(batch['i']),json.dumps(batch)))
+            d.commit()
+        for _ in range(2):
+            run(EXE,'ingest','test',env=v)
+            check_db(v['SCOUT_DB'],initial=True)
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as d:
+            require(d.execute("select count(*) from queue where done=1 and payload=''").fetchone()[0]==2,'Uncommitted queue')
+    print('Rust parity and recovery passed.')
+def live(a):
+    base=OUT/'live'
+    base.mkdir(parents=True,exist_ok=True)
+    env=isolated(base)
+    if a.action=='report':
+        require(Path(env['SCOUT_DB']).exists(),'No live history')
+        run(PY,'report.py',env=env)
+        return
+    if a.action=='compare-live':
+        env['SCOUT_METRICS']=str(base/'http.json')
+        require(EXE.is_file(),'Build and validate Rust first.')
+        run(PY,'compare.py','--live',env=env)
+        data=json.loads((base/'http.json').read_text())
+        require(all(data[k]['exit']==0 and not data[k]['failed_boards'] for k in ['python','rust']),'Review live errors in runs/live/http.json')
+        return
+    key=a.run_id or datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+    require(key.isascii() and key.replace('-','').replace('_','').isalnum(),'Invalid run ID')
+    if a.action=='collect':
+        require(EXE.is_file(),'Build and validate Rust first.')
+        args=[EXE,'collect',key]+(['--browser'] if a.browser else [])
+    else:
+        require(not a.browser,'The Python reference uses feeds only.')
+        args=[PY,'reference.py']
+    log=base/(key+'.log')
+    print('Collection ID',key,' | diagnostic log',log)
+    # Hold an OS lock only while this process is running.
+    with open(base/'writer.lock','a+b') as lock:
+        if os.name=='nt':
+            import msvcrt
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        else:
+            import fcntl
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        with log.open('ab') as out:
+            run(*args,env=env,stderr=out)
+        run(PY,'report.py',env=env)
+        with (base/'strict.jsonl').open('wb') as out:
+            run(PY,'history.py','strict',env=env,stdout=out)
+    print('Live outputs in',base)
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('action',choices=['integrity','demo','build','parity','collect','reference','report','compare-live'])
+    parser.add_argument('--run-id')
+    parser.add_argument('--browser',action='store_true')
+    a=parser.parse_args()
+    if a.action in ['integrity','demo','build','parity']:globals()[a.action]()
+    else:live(a)

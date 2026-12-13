@@ -1,0 +1,25 @@
+{
+  "python": {
+    "seconds": 0.445,
+    "peak_MiB": 38.27,
+    "exit": 0,
+    "log": "",
+    "postings": 241,
+    "us": 117,
+    "failed_boards": 0,
+    "errors": [],
+    "coverage": {
+      "title": 241,
+      "company": 227,
+      "location": 241,
+      "explicit_us": 241,
+      "requisition": 201,
+      "description": 241,
+      "detail": 241,
+      "apply": 14,
+      "first_published": 227,
+      "updated": 227
+    }
+  },
+  "rust": "No release executable"
+}
