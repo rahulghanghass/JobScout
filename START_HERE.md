@@ -1,6 +1,6 @@
 # JobScout | Windows quick start
 
-This is a development pilot. The offline demo works with the included data. Rust compilation and live automation still need validation.
+This is a development pilot. The offline demo, Rust primary engine (`Cargo.lock` included), parser parity, crash-recovery/quarantine checks, and single-day live feed and permitted portal probes have been validated on `2026-12-13` (see `STATUS.md`). Unattended daily production readiness is not yet certified pending multi-day operational runs.
 
 ## See the results immediately
 
@@ -24,7 +24,7 @@ Open PowerShell in the extracted JobScout folder. Commands below are independent
     .\JobScout.cmd demo
     .\JobScout.cmd build
 
-The build requires internet access for dependencies, Rust stable with Cargo and a compatible C/C++ toolchain. On Windows use Visual Studio Build Tools with Desktop development with C++ and a Windows SDK, then Rust from https://rustup.rs/ . Restart the terminal after installation. The build runs Rust tests, creates the release executable and verifies parity and recovery. If any step fails, stop and follow AI_HANDOFF.md. The developer can also use .\Setup.ps1 -Rust to install the offline demo and invoke this build. Respect local script policies.
+The build uses the bundled `Cargo.lock`, Rust stable with Cargo, and a compatible C/C++ compiler/linker for bundled SQLite (either `x86_64-pc-windows-msvc` with Visual Studio Build Tools C++ + Windows SDK, or `x86_64-pc-windows-gnu` with MinGW-W64 `gcc` on `PATH`), plus Rust from https://rustup.rs/ . Restart the terminal after installation. The build runs Rust tests (`19` cases), creates the release executable and verifies parity, forced-stop recovery, quarantine, DB binding and lock checks. If any step fails, stop and follow AI_HANDOFF.md. The developer can also use .\Setup.ps1 -Rust to install the offline demo and invoke this build. Respect local script policies.
 
 After the build and offline validation succeed, review access permissions for the two public feeds. Run one collection at a time.
 
@@ -33,7 +33,7 @@ After the build and offline validation succeed, review access permissions for th
 
 Use the same run ID to resume after interruption. For the next independent observation use a new ID, for example pilot002. Review runs\live\results.xlsx, strict.jsonl, the diagnostic log and history.sqlite. Only successful runs automatically refresh the workbook. An empty strict file means no verified match among eligible observations. A failed source is not evidence of zero jobs. Use .\JobScout.cmd report for manual reporting on partial history after inspecting errors. Never rely on old output after a failed run.
 
-If Rust is blocked, .\JobScout.cmd reference uses the Python feed path in the same live data directory. Do not use it while Rust has a pending batch. For optional browser setup, run .\Setup.ps1 -Browser with internet. After confirming permission for each configured portal, use .\JobScout.cmd collect --browser --run-id pilot003. This includes both feeds. Controls do not bypass login, denials or challenges. The browser integration is experimental.
+If Rust is blocked, .\JobScout.cmd reference uses the Python feed path in the same live data directory. Do not use it while Rust has a pending batch. For optional browser setup, run .\Setup.ps1 -Browser with internet. Always validate individual portals first (`.\.venv\Scripts\python.exe browser.py 18`) rather than enabling `--browser` across all 21 portals unconditionally: `browser.py` enforces pre-Chromium `robots.txt` and `Crawl-delay` checks, and 6 of the 21 portals (`13, 25, 30, 66, 85, 89`) currently disallow or rate-limit automated probes (see `STATUS.md`). Controls never bypass login, denials or challenges. The browser integration remains experimental.
 
 ## Files
 

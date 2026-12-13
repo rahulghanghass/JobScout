@@ -1,15 +1,30 @@
 # Dependency inventory
 
-The offline demo requires Windows and a local Python 3.11+ distribution including sqlite3, ensurepip and venv. System Python and OS components are not redistributed.
+The offline demo requires Windows and a local Python 3.11+ distribution including `sqlite3`, `ensurepip` and `venv`. System Python and OS components are not redistributed.
 
-## Included
+## Included in the package
 
-- Python standard library code for history, CLI, reference HTTP, testing and replay.
-- XlsxWriter 3.2.9, repackaged from the locally installed pure-Python distribution as a wheel with a regenerated RECORD. Its original LICENSE.txt and metadata are inside the wheel. offline.txt pins its local SHA-256. Install.cmd uses pip with --no-index and --require-hashes. This is a local build, not a byte-identical PyPI download. Use the PyPI version via requirements.txt for online development if needed.
-- Cargo.toml specifies anyhow, tokio, reqwest, serde, serde_json, sqlx, governor, tracing, tracing-subscriber, chrono, scraper, html-escape and futures. requirements.txt lists XlsxWriter and the optional Playwright Python constraint.
+- Python standard library code for history (`history.py`), CLI (`jobscout.py`), reference HTTP (`reference.py`), parser parity/benchmarking (`compare.py`), packaging (`package.py`), testing (`test_pipeline.py`, `test_scout.py`) and replay (`legacy.py`).
+- `XlsxWriter 3.2.9`, packaged in `wheels/xlsxwriter-3.2.9-py3-none-any.whl` and pinned by SHA-256 in `offline.txt`. `Install.cmd` installs from `wheels` with `--no-index --require-hashes`.
+- `Cargo.toml` and a verified **`Cargo.lock`** resolved and tested with `rustc 1.100.1` / `cargo 1.100.1`. Key locked direct/core crate versions:
+  - `reqwest 0.12.28` (`rustls 0.23.49`, `hyper 1.13.1`, gzip + JSON, no OpenSSL)
+  - `tokio 1.54.2`
+  - `sqlx 0.8.6` (bundled SQLite C amalgamation + Tokio runtime)
+  - `governor 0.8.1`
+  - `scraper 0.23.1` / `html-escape 0.2.13`
+  - `serde` / `serde_json` 1.x, `chrono` 0.4.x, `tracing` 0.1.x, `tracing-subscriber` 0.3.x, `anyhow` 1.x, `futures` 0.3.x
 
-## Must be obtained separately
+## Verified external toolchain & optional browser runtime (2026-12-13)
 
-Rust stable, Cargo, the MSVC build tools or equivalent C compiler and linker, a Windows SDK, Rust crate sources, Playwright, its transitive packages and Chromium. The current host cannot download or verify them. An offline Rust or browser build is not included. No untested lockfile has been fabricated.
+- **Python**: `Python 3.12.5` (64-bit Windows)
+- **Rust**: `rustc 1.100.1 (20ddd0171 2026-11-25)` and `cargo 1.100.1 (3acc79c0c 2026-11-05)` via official `rustup-init.exe`
+- **Native C compiler / linker** (needed to compile bundled SQLite in `libsqlite3-sys`):
+  - Verified with `x86_64-pc-windows-gnu` + MinGW-W64 `gcc.exe 16.2.0` (WinLibs `posix-seh-msvcrt-14.0.0-r3`), or alternatively `x86_64-pc-windows-msvc` with Visual Studio Build Tools C++ + Windows SDK.
+- **Browser probe runtime (`Setup.ps1 -Browser` / `requirements.txt`)**:
+  - `pip freeze` in tested `.venv`:
+    - `greenlet==3.5.6`
+    - `playwright==1.66.0`
+    - `xlsxwriter==3.2.9`
+  - Playwright Chromium headless bundle (`python -m playwright install chromium`).
 
-After a successful networked build keep Cargo.lock. Capture the tested Python environment with python -m pip freeze. For an offline follow-up release use cargo vendor --locked vendor and the generated Cargo source configuration, then test cargo build --offline --locked. Build an appropriate Windows wheelhouse with pip download and explicitly install a compatible Playwright browser in the deployment environment. Check distribution licenses before redistributing third-party binaries.
+For fully air-gapped Rust builds after initial setup, run `cargo vendor --locked vendor`, configure `.cargo/config.toml` to point `crates-io` at `vendor`, and build with `cargo build --release --offline --locked`.

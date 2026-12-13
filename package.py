@@ -13,7 +13,8 @@ for pattern in ('wheels/*.whl','research/*.xlsx','research/legacy/*.py','researc
 manifest=Path('SHA256SUMS.txt')
 manifest.write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.as_posix()+'\n' for f in files),encoding='utf8')
 files.append(manifest)
-dest=Path('../JobScout.zip')
+dest=Path(os.getenv('SCOUT_PACKAGE','../JobScout.zip'))
+dest.parent.mkdir(parents=True,exist_ok=True)
 with zipfile.ZipFile(dest,'w',zipfile.ZIP_DEFLATED,compresslevel=9) as z:
     for f in files:z.write(f,'JobScout/'+f.as_posix())
 with zipfile.ZipFile(dest) as z:
