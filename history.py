@@ -25,6 +25,8 @@ def db(path=None):
     d.row_factory=sqlite3.Row
     d.executescript("""
     CREATE TABLE IF NOT EXISTS candidates(i INTEGER,url TEXT,first_seen TEXT,last_seen TEXT,event TEXT,PRIMARY KEY(i,url));
+    CREATE TABLE IF NOT EXISTS board_scans(i INTEGER,observed TEXT,status TEXT,declared_total INTEGER,pages_visited INTEGER,
+    key_count INTEGER,posting_keys TEXT,page_signatures TEXT,PRIMARY KEY(i,observed));
     CREATE TABLE IF NOT EXISTS runs(i INTEGER, observed TEXT, scope TEXT, count INTEGER,PRIMARY KEY(i,observed));
     CREATE TABLE IF NOT EXISTS jobs(i INTEGER,pid TEXT,group_id TEXT,req TEXT,company TEXT,title TEXT,location TEXT,
     us INTEGER,description TEXT,detail TEXT,apply TEXT,original TEXT,updated TEXT,date_label TEXT,
@@ -104,6 +106,19 @@ def original(s,end):
         except ValueError:pass
     return None
 
+def valid_candidate_url(c,link):
+    if not isinstance(link,str) or not link.startswith('https://'):return False
+    sp=urlsplit(link)
+    if sp.hostname!=urlsplit(c['board']).hostname:return False
+    plat=c['platform']
+    if plat=='Oracle Recruiting Cloud':
+        return bool(re.search(r'/(?:job|jobs/preview)/[A-Za-z0-9_-]+',sp.path))
+    if plat=='iCIMS':
+        low=sp.path.lower()
+        if any(bad in low for bad in ('/login','/referral','/candidate','/reminder','/search')):return False
+        return bool(re.search(r'/jobs/\d+(?:/[^/?#]+/job/?$|/?$)',sp.path))
+    return '/job/' in sp.path
+
 def apply_batch(d,s):
     i=s['i']
     c=cfg[i]
@@ -123,9 +138,17 @@ def apply_batch(d,s):
         if pages:
             prior_links={r[0] for r in d.execute('select url from candidates where i=?',(i,))}
             for link in set(sum(pages,[])):
-                if '/job/' not in link or urlsplit(link).hostname!=urlsplit(c['board']).hostname:raise ValueError('unexpected listing URL')
+                if not valid_candidate_url(c,link):raise ValueError('unexpected listing URL')
                 event='existing' if link in prior_links else 'new link' if prior_links else 'baseline link'
                 d.execute("insert into candidates values(?,?,?,?,?) on conflict(i,url) do update set first_seen=coalesce(candidates.first_seen,excluded.first_seen),last_seen=excluded.last_seen,event=excluded.event",(i,link,stamp,stamp,event))
+        disc=s.get('discovery')
+        if disc:
+            sigs=disc.get('page_signatures') or []
+            if len(sigs)!=len(set(sigs)):raise ValueError('duplicate page signature in discovery')
+            keys=disc.get('posting_keys') or []
+            d.execute("insert or replace into board_scans values(?,?,?,?,?,?,?,?)",
+                (i,stamp,disc.get('source_status') or 'partial_board_sample',disc.get('declared_total'),
+                 len(pages),len(keys),json.dumps(keys),json.dumps(sigs)))
         seen=set()
         groups={x['group_id'] for x in old.values()}
         for x in rows:

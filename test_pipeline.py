@@ -64,3 +64,56 @@ class Pipeline(unittest.TestCase):
             from contextlib import closing
             with closing(sqlite3.connect(dbp)) as c:
                 self.assertEqual(c.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0],227)
+    def test_robots_and_generalized_board_discovery(self):
+        from browser import (parse_robots_txt,robots_allowed,filter_board_links,extract_posting_key,
+                             parse_declared_total,page_signature,classify_discovery_status,affiliation_check)
+        # Missouri State Disallow: / blocks our user-agent even though Googlebot/Twitterbot are allowed.
+        msu=parse_robots_txt("User-Agent: *\nDisallow: /\nUser-agent: Twitterbot\nAllow: /postings\n")
+        self.assertFalse(robots_allowed(msu,cfg[66]['sample']))
+        # UKG Pro wildcard Allow: */JobBoard/ beats Disallow: /, while Disallow: */AnonymousSessionCheck blocks session probe.
+        ukg=parse_robots_txt("User-agent: *\nDisallow: /\nAllow: */JobBoard/\nDisallow: */JobBoard/*/AnonymousSessionCheck\n")
+        self.assertTrue(robots_allowed(ukg,cfg[67]['sample']))
+        self.assertFalse(robots_allowed(ukg,'https://polyplex.rec.pro.ukg.net/POL1501POLYP/JobBoard/14cf/AnonymousSessionCheck'))
+        # Crawl-delay parsing (Demant 5s, UNM 10s).
+        self.assertEqual(parse_robots_txt("User-agent: *\nAllow: /\ncrawl-delay: 5\n")['crawl_delay'],5.0)
+        # Workday, Oracle and iCIMS key/link filtering.
+        self.assertEqual(extract_posting_key('Workday',cfg[18]['sample']),'JR102261-1')
+        self.assertEqual(extract_posting_key('Oracle Recruiting Cloud',cfg[8]['sample']),'2455')
+        self.assertEqual(extract_posting_key('Oracle Recruiting Cloud',cfg[68]['sample']),'2438323')
+        self.assertEqual(extract_posting_key('iCIMS',cfg[31]['sample']+'?in_iframe=1'),'10629')
+        icims_links=filter_board_links(cfg[31],[
+            'https://staffemployment-stthomas.icims.com/jobs/10629/senior-financial-aid-counselor/job?in_iframe=1',
+            'https://staffemployment-stthomas.icims.com/jobs/login?loginOnly=1',
+            'https://staffemployment-stthomas.icims.com/jobs/search?ss=1',
+            'https://evil.example.invalid/jobs/99999/x/job',
+        ])
+        self.assertEqual(icims_links,['https://staffemployment-stthomas.icims.com/jobs/10629/senior-financial-aid-counselor/job'])
+        self.assertEqual(parse_declared_total('Workday','58 JOBS FOUND'),58)
+        self.assertEqual(parse_declared_total('iCIMS','Showing 1 - 20 of 53'),53)
+        self.assertIsNone(parse_declared_total('iCIMS','ID 13481 Positions Product Manager'))
+        self.assertEqual(classify_discovery_status(53,20),'partial_board_sample')
+        self.assertEqual(classify_discovery_status(12,12),'complete_board_count_matched')
+        # Partial scans across Oracle/iCIMS/Workday never trigger removal logic or enter active_us, and duplicate page signatures fail.
+        d=db(':memory:')
+        s8=next(x for x in read('evidence.json')['samples'] if x['i']==8)
+        u1,u2='https://tulane-ibqejb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs/preview/2455','https://tulane-ibqejb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/2456'
+        sig1=page_signature('Oracle Recruiting Cloud',[u1,u2])
+        apply_batch(d,dict(s8,time='2026-12-13T20:00:00Z',pages=[[u1,u2]],
+            discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455','2456'],page_signatures=[sig1])))
+        # Second partial scan sees only u1; u2 must NOT be removed and jobs row stays 'detail only' outside active_us.
+        sig_only1=page_signature('Oracle Recruiting Cloud',[u1])
+        apply_batch(d,dict(s8,time='2026-12-13T21:00:00Z',pages=[[u1]],
+            discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455'],page_signatures=[sig_only1])))
+        self.assertEqual(d.execute('select count(*) from candidates where i=8').fetchone()[0],2)
+        self.assertEqual(d.execute('select count(*) from board_scans where i=8').fetchone()[0],2)
+        self.assertEqual(d.execute('select count(*) from active_us').fetchone()[0],0)
+        self.assertEqual(d.execute("select status from jobs where i=8").fetchone()[0],'detail only')
+        # Duplicate page signature is rejected.
+        with self.assertRaises(ValueError):
+            apply_batch(d,dict(s8,time='2026-12-13T22:00:00Z',pages=[[u1],[u1]],
+                discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455'],page_signatures=[sig_only1,sig_only1])))
+        # Group board affiliation flag stays locked under review.
+        s30=next(x for x in read('evidence.json')['samples'] if x['i']==30)
+        aff=affiliation_check(cfg[30],s30['text'])
+        self.assertTrue(aff['group_review_locked'])
+        d.close()

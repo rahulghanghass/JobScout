@@ -55,11 +55,13 @@ for i,c in cfg.items():
     scope='Feed' if c['feed'] else ('Detail only' if a else 'No read')
     why=c['review'] or ('Explicit first publication per posting' if i==80 else 'Created time excluded. Posting ID only' if i==63 else 'Known page only. Discovery unproven')
     if not a:why='No stored observations for this employer'
+    cand_n=d.execute('select count(*) from candidates where i=?',(i,)).fetchone()[0]
     if i==13 and d.execute('select count(*) from candidates where i=13 and first_seen is null').fetchone()[0]==40:why+=' • 2 pages of 20 links, no overlap'
+    elif cand_n and not c['feed']:why+=f' • {cand_n} discovery links'
     res.append([c['name'],c['platform'],c['cohort'],scope,sum(r['i']==i for r in runs),len(a),len(v) if c['feed'] else None,
       sum(bool(r['req']) for r in a),sum(bool(r['description']) for r in a),sum(bool(r['apply']) for r in a),
       sum(bool(r['original']) for r in a),sum(bool(r['updated']) for r in a),a[0]['date_label'] if a else '',
-      'Post timestamp' if any(x['original'] for x in a) else 'No','Feed IDs' if c['feed'] and a else 'Link pilot' if i==13 and a else 'Unproven',why,c['feed'] or c['sample']])
+      'Post timestamp' if any(x['original'] for x in a) else 'No','Feed IDs' if c['feed'] and a else 'Link pilot' if cand_n and a else 'Unproven',why,c['feed'] or c['sample']])
 tab('Employer tests','02    |    Retrieval evidence by employer','Field counts cover stored rows, including international listings. Body means content present. A captured application route may require login. No application was started.',
     ['Pilot employer','Platform','Prior class','Scope','Reads','Stored','US feed listed','Req IDs','Bodies','Apply routes','Original times','Updates','Raw date evidence','Strict 24h','Tracking','Qualification','Source'],[30,22,25,15,10,10,12,10,10,11,12,12,31,16,16,40,15],res,64)
 def jobs(name,rows,hint):
