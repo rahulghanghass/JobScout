@@ -47,7 +47,8 @@ def main(live):
     exe=Path('target/release/scout'+('.exe' if os.name=='nt' else '')).resolve()
     with tempfile.TemporaryDirectory() as tmp:
         env=dict(os.environ,PYTHONUTF8='1',PYTHON=sys.executable,SCOUT_QUEUE=str(Path(tmp)/'test.queue'),SCOUT_DB=str(Path(tmp)/'test.sqlite'))
-        m,rows=measure([sys.executable,'compare.py','worker']+(['--live'] if live else []),env)
+        py=getattr(sys,'_base_executable',sys.executable)
+        m,rows=measure([py,'compare.py','worker']+(['--live'] if live else []),env)
         a=summarize(m,rows)
         report={'python':m,'rust':'No release executable'}
         if exe.exists():

@@ -190,7 +190,13 @@ def replay(d):
             d.execute("insert or ignore into candidates values(13,?,NULL,NULL,'baseline link')",(link,))
 if __name__=='__main__':
     d=db()
-    if sys.argv[1]=='stdin':apply_batch(d,json.load(sys.stdin))
+    if sys.argv[1]=='stdin':
+        # Exit 3 marks an invalid snapshot (the Rust bridge quarantines it).
+        # Other failures, such as a locked database, exit 1 and stay pending.
+        try:apply_batch(d,json.load(sys.stdin))
+        except (ValueError,KeyError,TypeError) as ex:
+            print(f'rejected: {type(ex).__name__}: {ex}',file=sys.stderr)
+            raise SystemExit(3)
     elif sys.argv[1]=='replay':replay(d)
     elif sys.argv[1]=='strict':
         end=datetime.fromisoformat(sys.argv[2]) if len(sys.argv)>2 else datetime.now(timezone.utc)

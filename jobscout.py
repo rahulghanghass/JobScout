@@ -62,10 +62,16 @@ def parity():
     require(data['shared']==241 and not data['id_mismatches'] and len(data['mismatches'])==10
         and not any(data['mismatches'].values()),'Field differences. Inspect runs/validation/benchmark.json')
     with tempfile.TemporaryDirectory() as tmp:
-        v=isolated(Path(tmp))
-        # Stage one uncommitted payload exactly as a stopped bridge would leave it.
-        from history import old_adapter,read
-        batch=old_adapter(read('first.json')[0])
+        tdir=Path(tmp)
+        v=isolated(tdir)
+        # 1. Stage one uncommitted payload exactly as a stopped bridge would leave it.
+        from history import old_adapter,read,clock
+        captures=read('first.json')
+        cap_by_i={x['i']:x for x in captures}
+        batch=old_adapter(captures[0])
+        batch80=old_adapter(cap_by_i[80])
+        t1_80=clock(cap_by_i[80]['time']).isoformat()
+        t1_63=clock(cap_by_i[63]['time']).isoformat()
         with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as d:
             d.execute('create table queue(k text primary key,payload text,done integer)')
             d.execute("insert into queue values(?,?,0)",('test/'+str(batch['i']),json.dumps(batch)))
@@ -75,6 +81,87 @@ def parity():
             check_db(v['SCOUT_DB'],initial=True)
         with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as d:
             require(d.execute("select count(*) from queue where done=1 and payload=''").fetchone()[0]==2,'Uncommitted queue')
+
+        # 2. Forced stop after history commit (advancing last_seen to repeat time t2) but before checkpoint completion.
+        rep=next(r for r in read('evidence.json')['proof']['repeat'] if r['i']==80)
+        t2_80=clock(rep['time']).isoformat()
+        require(t2_80>t1_80,'Expected repeat timestamp after initial capture')
+        batch2=old_adapter(dict(cap_by_i[80],time=rep['time']))
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as d:
+            d.execute("insert into queue values(?,?,0)",('stoptest/80',json.dumps(batch2)))
+            d.commit()
+        kill_py=tdir/'kill_after_commit.py'
+        pid_file=tdir/'scout.pid'
+        kill_py.write_text(
+            "import os,sys,time,subprocess\n"
+            "from pathlib import Path\n"
+            "r=subprocess.run([os.environ['REAL_PY'],*sys.argv[1:]])\n"
+            "if r.returncode!=0:sys.exit(r.returncode)\n"
+            "pf=Path(os.environ['KILL_PID_FILE'])\n"
+            "while not pf.exists():time.sleep(0.01)\n"
+            "os.kill(int(pf.read_text().strip()),9)\n",
+            encoding='utf-8',
+        )
+        if os.name=='nt':
+            wrapper=tdir/'kill_py.cmd'
+            wrapper.write_text('@echo off\r\n"%REAL_PY%" "%KILL_SCRIPT%" %*\r\n',encoding='utf-8')
+        else:
+            wrapper=tdir/'kill_py.sh'
+            wrapper.write_text('#!/bin/sh\nexec "$REAL_PY" "$KILL_SCRIPT" "$@"\n',encoding='utf-8')
+            wrapper.chmod(0o755)
+        kill_env=dict(v,PYTHON=str(wrapper),REAL_PY=PY,KILL_SCRIPT=str(kill_py),KILL_PID_FILE=str(pid_file))
+        proc=subprocess.Popen([str(EXE),'ingest','stoptest'],env=kill_env,stderr=subprocess.PIPE)
+        pid_file.write_text(str(proc.pid),encoding='utf-8')
+        proc.communicate(timeout=30)
+        require(proc.returncode!=0,'Expected forced stop before checkpoint update')
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as q,closing(sqlite3.connect(v['SCOUT_DB'])) as h:
+            require(q.execute("select done from queue where k='stoptest/80'").fetchone()[0]==0,'Checkpoint marked done despite stop')
+            require(h.execute("select count(*) from runs").fetchone()[0]==3,'History commit did not precede stop')
+            require(h.execute("select count(*) from events").fetchone()[0]==468,'Unexpected pre-resume event count')
+        run(EXE,'ingest','stoptest',env=v)
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as q,closing(sqlite3.connect(v['SCOUT_DB'])) as h:
+            require(h.execute('pragma integrity_check').fetchone()[0]=='ok','Integrity failed after forced-stop recovery')
+            require(q.execute("select count(*) from queue where done=1 and payload=''").fetchone()[0]==4,'Unfinished checkpoints after resume')
+            require(q.execute("select count(*) from queue where done=0").fetchone()[0]==0,'Pending rows left after resume')
+            require(h.execute("select count(*) from events").fetchone()[0]==468,'Duplicate events after forced-stop recovery')
+            require(h.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0]==241,'Inconsistent job status')
+            require(h.execute("select count(*) from jobs where i=80 and first_seen=? and last_seen=?",(t1_80,t2_80)).fetchone()[0]==227,'Lost last_seen on employer 80')
+            require(h.execute("select count(*) from jobs where i=63 and first_seen=? and last_seen=?",(t1_63,t1_63)).fetchone()[0]==14,'Lost timestamps on employer 63')
+
+        # 3. Pending invalid payload quarantine without allowing false removals.
+        depleted=dict(i=80,time='2026-12-14T00:00:00Z',jobs=batch80['jobs'][:1])
+        malformed=dict(i=63,time='invalid-clock',jobs=[])
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as q:
+            q.execute("insert into queue values('badloss/80',?,0)",(json.dumps(depleted),))
+            q.execute("insert into queue values('badclock/63',?,0)",(json.dumps(malformed),))
+            q.commit()
+        bad=subprocess.run([str(EXE),'ingest','afterbad'],env=v,capture_output=True,text=True)
+        require(bad.returncode!=0 and '80' in bad.stderr and '63' in bad.stderr,'Quarantine run must exit nonzero naming employers')
+        with closing(sqlite3.connect(v['SCOUT_QUEUE'])) as q,closing(sqlite3.connect(v['SCOUT_DB'])) as h:
+            require(q.execute("select count(*) from quarantine").fetchone()[0]==2,'Quarantine did not preserve both bad batches')
+            require(q.execute("select count(*) from queue where done=2 and payload=''").fetchone()[0]==2,'Queue did not mark quarantined rows')
+            require(q.execute("select count(*) from queue where done=0").fetchone()[0]==0,'Pending rows remained after quarantine')
+            require(h.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0]==241,'False removal or miss recorded')
+            require(h.execute("select count(*) from active_us").fetchone()[0]==117,'Active US changed after invalid batch')
+            require(h.execute("select count(*) from events").fetchone()[0]==468,'Events mutated by rejected batch')
+        rerun_bad=subprocess.run([str(EXE),'collect','badloss'],env=v,capture_output=True,text=True)
+        require(rerun_bad.returncode!=0 and 'quarantined' in rerun_bad.stderr,'Quarantined run ID must stay blocked')
+        run(EXE,'ingest','afterbad',env=v)
+
+        # 4. Wrong history path and overlapping execution refusal.
+        wrong=subprocess.run([str(EXE),'ingest','wrongdb'],env=dict(v,SCOUT_DB=str(tdir/'wrong.sqlite')),capture_output=True,text=True)
+        require(wrong.returncode!=0 and 'wrong history database' in wrong.stderr,'Wrong history path not rejected')
+        require(not (tdir/'wrong.sqlite').exists(),'Wrong history database should not be created')
+        with open(v['SCOUT_QUEUE']+'.lock','a+b') as lk:
+            if os.name=='nt':
+                import msvcrt
+                lk.seek(0)
+                msvcrt.locking(lk.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(lk,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            overlap=subprocess.run([str(EXE),'ingest','overlap'],env=v,capture_output=True,text=True)
+            require(overlap.returncode!=0 and 'overlapping execution' in overlap.stderr,'Overlapping execution not rejected')
     print('Rust parity and recovery passed.')
 def live(a):
     base=OUT/'live'

@@ -46,3 +46,21 @@ class Pipeline(unittest.TestCase):
         with self.assertRaises(ValueError):apply_batch(d,dict(x,time='2026-01-01T00:00:00Z'))
         self.assertEqual(d.execute('select count(*) from runs').fetchone()[0],1)
         d.close()
+    def test_stdin_rejection_exit_code_and_no_false_removals(self):
+        import os,subprocess,sys,tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            dbp=str(Path(tmp)/'t.sqlite')
+            env=dict(os.environ,SCOUT_DB=dbp,PYTHONUTF8='1')
+            good=old_adapter(next(x for x in read('first.json') if x['i']==80))
+            r1=subprocess.run([sys.executable,'history.py','stdin'],input=json.dumps(good),text=True,capture_output=True,env=env)
+            self.assertEqual(r1.returncode,0,r1.stderr)
+            bad=dict(i=80,time='2026-12-14T00:00:00Z',jobs=good['jobs'][:2])
+            r2=subprocess.run([sys.executable,'history.py','stdin'],input=json.dumps(bad),text=True,capture_output=True,env=env)
+            self.assertEqual(r2.returncode,3)
+            self.assertIn('rejected:',r2.stderr)
+            r3=subprocess.run([sys.executable,'history.py','stdin'],input='not-json',text=True,capture_output=True,env=env)
+            self.assertEqual(r3.returncode,3)
+            from contextlib import closing
+            with closing(sqlite3.connect(dbp)) as c:
+                self.assertEqual(c.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0],227)
