@@ -6,7 +6,7 @@ Two versions run side by side. Each has its own folder and database.
 
 | | Audited version | Current version |
 |---|---|---|
-| Folder | `C:\Users\rahul\JobScout-validation` (tag `audit-complete-20261213`) | the JobScout folder |
+| Folder | `C:\Users\rahul\JobScout-validation` (tag `audit-complete-20261213`) | `C:\Users\rahul\JobScout-calendar` (branch `validation/calendar`, no changes there) |
 | Command, day 1 | `.\JobScout.cmd collect --run-id val-day01 --boards` | `.\JobScout.cmd collect --run-id cal-day01 --boards --folder daily --resume C:\path\resume.md` |
 | Employers | 10 whole boards | All employers with a supported board |
 | What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers, partial lists and the personal shortlist |
@@ -15,7 +15,7 @@ Day 1 of the audited version ran on 14 December 2026, 12:01 AM to 12:13 AM New Y
 
 In the same PowerShell window, set `$env:SCOUT_MAX_DETAILS = "50"` before the command for the current version. One run then takes about three hours. With the default of 200 descriptions per employer the first runs can take more than six hours, because all Workday employers share one request every five seconds. Keep the same value for all five days.
 
-Use a new run ID each day: `val-day02`, `cal-day02` and so on. Run the two commands one after the other, not at the same time, because both read Workday. The current version refuses to start while another copy of itself reads the portals. The audited version is older and does not know this lock. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
+Use a new run ID each day: `val-day02`, `cal-day02` and so on. Run the two commands one after the other, not at the same time, because both read Workday. The current version refuses to start while another copy of itself reads the portals. The audited version is older and does not know this lock, so nothing stops it: look before you start, and never start `val-dayNN` before `cal-dayNN` has ended, or the other way round. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
 
 A day passes when:
 
@@ -25,7 +25,7 @@ A day passes when:
 - No job is shown as removed while it is still open.
 - Audited version: every row in Strict 24h has a Greenhouse publication time inside the 24 hours.
 - Current version: every row in Recent Postings has date evidence of class 1, 2 or 3 between 12:00 AM New York time of the previous day and the scan. Check five rows against the portal.
-- Current version: no job appears in Newly discovered on two days, and no job in two Shortlist files or two Qualified_date_not_proven files.
+- Current version: no job appears in Newly discovered on two days, and no job delivered on two days or two Qualified_outside_window files, unless both belong to one day.
 - Current version: the mandatory requirements of every job in both files were compared with the posting by hand.
 - Current version: no job appears twice, and no job without an official number changes its JobScout ID.
 

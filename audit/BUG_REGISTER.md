@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-39 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-39 to the matching phase. Each entry names what remains.
+42 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-42 to the matching phase. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -45,6 +45,9 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-37 | High | Corrected | A preference inside a requirement made the whole requirement optional. |
 | JS-38 | High | Corrected | A posting without a recognised requirements section could pass unchecked. |
 | JS-39 | Medium | Corrected | "10 years, including 3 years as a manager" was read as a requirement of 3 years. |
+| JS-40 | Medium | Corrected | The relevance filter set aside fitting titles and kept licensed professions. |
+| JS-41 | High | Corrected | A second scan on the same day could drop a job that the day's file had delivered. |
+| JS-42 | Low | Corrected | The second file was named "date not proven" although it also holds jobs with a proven date. |
 
 ## JS-01 (Critical)
 
@@ -552,3 +555,41 @@ A posting without a recognised requirements section could pass unchecked.
 - **Status:** Corrected
 - **Regression test:** test_rejections.
 - **Remaining limit:** With a degree in the same sentence the smallest number still counts, so such a job may pass the check for years.
+
+## JS-40 (Medium)
+
+The relevance filter set aside fitting titles and kept licensed professions.
+
+- **Where:** matching.json, match.py and src/boards.rs, found by the owner
+- **Evidence:** "Supply Chain Surgical Specialist" was set aside. "Program Manager - Supply Chain Resiliency (RN)" was kept.
+- **Root cause:** Words such as "supply chain" and "analyst" were missing from the list that protects a title, and that list also outweighed a licensed profession.
+- **Impact:** 3 of 17,192 US jobs were left out by mistake and 15 were kept by mistake. None had qualified.
+- **Correction:** The missing words were added. A new list `licensed` is checked first.
+- **Status:** Corrected
+- **Regression test:** title_cases.json, read by only_clearly_unrelated_titles_are_set_aside (Rust) and test_unrelated_titles_are_stored_but_not_matched (Python).
+- **Remaining limit:** The filter knows whole words of the title only. "Behavior Analyst" counts as fitting, although that work needs a certificate too.
+
+## JS-41 (High)
+
+A second scan on the same day could drop a job that the day's file had delivered.
+
+- **Where:** match.py, found by the owner
+- **Evidence:** The file for the jobs outside the window was rebuilt from the jobs that qualify now. A job that had closed or no longer qualified was missing afterwards. The Shortlist had a file for each scan instead, and repeated nothing from the earlier one.
+- **Root cause:** The delivery record of the day was deleted and not read.
+- **Impact:** Possible loss of a job from a file not read yet. Not seen with real jobs.
+- **Correction:** Both files are written once per day from the delivery record plus the new jobs. A job delivered in one file is not repeated in the other.
+- **Status:** Corrected
+- **Regression test:** test_a_second_scan_on_the_same_day_loses_no_delivered_job.
+- **Remaining limit:** The file does not say that a job has closed since. A file that is open in Excel cannot be replaced. The run then stops with a message and records nothing as delivered for it.
+
+## JS-42 (Low)
+
+The second file was named "date not proven" although it also holds jobs with a proven date.
+
+- **Where:** match.py, found by the owner
+- **Evidence:** A job posted on 10 December stood in `Qualified_date_not_proven_2026-12-14.xlsx`.
+- **Root cause:** The name described one of two groups.
+- **Impact:** Misleading name. The columns were correct.
+- **Correction:** New name `Qualified_outside_window_DATE.xlsx`. The note on the job title says "No reliable posting date" or "Posted YYYY-MM-DD, before the window".
+- **Status:** Corrected
+- **Regression test:** test_the_note_on_the_title_states_the_date.

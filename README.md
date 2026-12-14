@@ -55,7 +55,7 @@ Some portals serve a whole company group. Their jobs are held until the posting 
 
 `match` reads stored jobs only. `collect` does the same at its end when it gets `--resume`, when SCOUT_RESUME is set, or when `private/resume.md` exists. That folder is ignored by git and left out of the package. The resume needs `##` sections named Skills, Professional Experience, Projects, Education and Certifications, and entries such as `### Data Analyst | Employer | Jan 2025 – Present`.
 
-**Unrelated titles are set aside.** A job whose title names a clearly unrelated occupation, such as nursing, is stored, but its description is not read and it is not matched. The lists `unrelated` and `related` in `matching.json` decide, together with the titles, skills and duties there. A title that names any of those, for example "Nursing Informatics Specialist", stays. So does every title that the lists do not know, which keeps the filter broad for government jobs. The Overview sheet and the `match` command show the count.
+**Unrelated titles are set aside.** A job whose title names a clearly unrelated occupation, such as nursing, is stored, but its description is not read and it is not matched. The lists `unrelated` and `related` in `matching.json` decide, together with the titles, skills and duties there. A title with a fitting word such as analyst, data, budget, supply chain or informatics stays, even beside an unrelated one: "Supply Chain Surgical Specialist". The list `licensed` (RN, Nurse, Pharmacist, Technologist) comes first: such a title is always set aside, because the license is mandatory. So does every title that the lists do not know, which keeps the filter broad for government jobs. The Overview sheet and the `match` command show the count.
 
 **Mandatory checks come first.** A job is rejected when the posting requires a tool, license or degree that the resume lacks, citizenship, a security clearance, or work without sponsorship now or later. Preferred items never reject a job. When a requirement cannot be decided by rule, or asks only for knowledge of something that the resume does not show, the job goes to review and not to the shortlist.
 
@@ -72,10 +72,12 @@ Some portals serve a whole company group. Their jobs are held until the posting 
 
 **Delivery.** Each run writes two files with the same seven columns: Company or Organization, Job Title, Job Link, Matching Level, Sponsorship, Location, Minimum Qualifications Match. Matching Level is Exceptional (95 to 100), Very strong (90 to 94), Strong (85 to 89) or Suitable (80 to 84). The last column names every requirement that is unmatched or uncertain, or says "All stated minimums met".
 
-* `Shortlist_DATE_TIME.xlsx`: qualified jobs of the calendar window, one file per scan (table `recommended`).
-* `Qualified_date_not_proven_DATE.xlsx`: all other qualified jobs, without a proven posting date or with one before the window, one file per New York day (table `recommended_undated`). A note on the job title gives the date, if there is one. A second scan on the same day writes the day's file again with all its jobs.
+* `Shortlist_DATE.xlsx`: qualified jobs of the calendar window (table `recommended`).
+* `Qualified_outside_window_DATE.xlsx`: all other qualified jobs (table `recommended_undated`). The note on the job title says "No reliable posting date" or "Posted YYYY-MM-DD, before the window".
 
-A job counts as delivered only after its file is complete. Appearing in Recent Postings or Newly discovered changes nothing. A job appears once in each file at most, also as a repost of the same requisition and title, and a job from the Shortlist does not return in the other file.
+DATE is the New York day of the scan. A second scan on the same day writes the day's files again: every job delivered earlier that day stays, also when it has closed or failed a check since, and new ones are added. A failed check then shows in the last column. Close the files in Excel before a run, because Windows does not let an open file be replaced.
+
+A job counts as delivered only after its file is complete. Appearing in Recent Postings or Newly discovered changes nothing. A job delivered on one day does not return on a later day, in neither file, also not as a repost of the same requisition and title.
 
 **H-1B evidence.** `sponsors.json` is taken from the Pilot 100 sheet of the research workbook. It stands apart from the score. Past filings do not show that a job offers sponsorship now. When a posting names another company of the group, the text says whose record it is.
 

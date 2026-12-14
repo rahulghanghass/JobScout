@@ -661,6 +661,7 @@ pub struct Focus {
     titles: Vec<String>,
     not_titles: Vec<String>,
     unrelated: Vec<String>,
+    licensed: Vec<String>,
     related: Vec<String>,
     skills: HashMap<String, Value>,
     duties: HashMap<String, Value>,
@@ -685,11 +686,17 @@ impl Focus {
     /// False only for a clearly unrelated occupation, such as nursing. `relevant` in match.py is the same rule.
     fn relevant(&self, title: &str) -> bool {
         let t = words(title);
-        let unrelated = self.unrelated.iter().any(|x| t.contains(&words(x)));
+        let names = |list: &[String]| list.iter().any(|x| t.contains(&words(x)));
+        // The licence is mandatory, whatever else the title names.
+        if names(&self.licensed) {
+            return false;
+        }
         // Names of one or two letters, such as R or C++, say nothing in a title.
         let keys = self.skills.keys().chain(self.duties.keys());
         let mut near = self.related.iter().chain(keys).map(|x| words(x));
-        !unrelated || self.wants(title) || near.any(|x| x.chars().count() > 4 && t.contains(&x))
+        !names(&self.unrelated)
+            || self.wants(title)
+            || near.any(|x| x.chars().count() > 4 && t.contains(&x))
     }
 }
 /// Jobs whose full text matches one of the wanted skills, by the portal's own search: best page per term.

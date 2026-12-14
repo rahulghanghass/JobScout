@@ -381,7 +381,7 @@ def sponsorship(job, stated=''):
 
 
 words = lambda s: ' ' + ' '.join(re.findall(r'[^\W_]+', s.lower())) + ' '
-LISTS = {k: [words(x) for x in CONFIG[k]] for k in ('titles', 'not_titles', 'unrelated')}
+LISTS = {k: [words(x) for x in CONFIG[k]] for k in ('titles', 'not_titles', 'unrelated', 'licensed')}
 # Names of one or two letters, such as R or C++, say nothing in a title.
 LISTS['related'] = [w for x in (*CONFIG['related'], *CONFIG['skills'], *CONFIG['duties']) if len(w := words(x)) > 4]
 
@@ -398,8 +398,9 @@ def wanted(title):
 
 def relevant(title):
     """False only for a clearly unrelated occupation. An unknown title stays, and so does one that names a listed
-    title, skill, duty or kind of office work. boards.rs applies the same rule before it reads a description."""
-    return wanted(title) or listed(title, 'related') or not listed(title, 'unrelated')
+    title, skill, duty or kind of office work. A licensed profession is always out, because the licence is mandatory.
+    boards.rs applies the same rule before it reads a description."""
+    return not listed(title, 'licensed') and (wanted(title) or listed(title, 'related') or not listed(title, 'unrelated'))
 
 
 def run(d, resume):
@@ -410,7 +411,10 @@ def run(d, resume):
         for table in DELIVERED.values():
             d.execute(f'create table if not exists {table}(i INTEGER,pid TEXT,group_id TEXT,title TEXT,score INTEGER,at TEXT,PRIMARY KEY(i,pid))')
         d.create_function('relevant', 1, relevant)
-        d.execute('delete from matches where exists (select 1 from jobs j where j.i=matches.i and j.pid=matches.pid and not relevant(j.title))')
+        # A delivered job keeps its result, because its file may be written again on the same day.
+        d.execute('''delete from matches where exists (select 1 from jobs j where j.i=matches.i and j.pid=matches.pid and not relevant(j.title))
+            and not exists (select 1 from recommended t where t.i=matches.i and t.pid=matches.pid)
+            and not exists (select 1 from recommended_undated t where t.i=matches.i and t.pid=matches.pid)''')
         rows = d.execute("""select * from active_us j where description<>'' and relevant(title) and not exists
             (select 1 from matches m where m.i=j.i and m.pid=j.pid and m.version=?||j.digest)""", (rules,)).fetchall()
         for r in rows:
@@ -423,25 +427,28 @@ def run(d, resume):
 DELIVERED = {True: 'recommended', False: 'recommended_undated'}
 
 
-def stamp(end, inside):
-    """What one file covers: a scan for the dated list, a New York day for the other one."""
+def stamp(end):
+    """The New York day of the scan. Each list has one file per day."""
     from rules import eastern
-    return end.isoformat() if inside else f'{eastern(end):%Y-%m-%d}'
+    return f'{eastern(end):%Y-%m-%d}'
 
 
 def shortlist(d, end, inside=True):
-    """Qualified jobs that no earlier file of this kind delivered, best first. Inside: published in the calendar window."""
+    """Everything that the day's file holds already, and qualified jobs that no file delivered yet, best first.
+    Inside: published in the calendar window."""
     from history import recent_rows
     window = {(r['i'], r['group_id'], r['title']): r for r in recent_rows(d, end)}
     out, seen = [], set()
+    # A delivered job stays in its file even if it closed, moved or failed a check since. A failed check shows in the last column.
+    for r in d.execute(f"select j.*,iif(m.outcome='qualified',m.score,t.score) points,m.result from {DELIVERED[inside]} t join jobs j using(i,pid) join matches m using(i,pid) where t.at=?", (stamp(end),)):
+        out.append((r['points'], r, json.loads(r['result'])))
     for r in d.execute("select j.*,m.score points,m.result from active_us j join matches m using(i,pid) where m.outcome='qualified' order by m.score desc,j.i,j.pid"):
         key = (r['i'], r['group_id'], r['title'])
         if (key in window) is not inside or key in seen:
             continue
-        # A repost of the same requisition and title was delivered too. A job of the dated list does not return in the other one.
-        told = lambda table, at: d.execute(f'select 1 from {table} where i=? and (pid=? or group_id=? and title=?) and at<>?',
-                                           (r['i'], r['pid'], r['group_id'], r['title'], at)).fetchone()
-        if not told(DELIVERED[inside], stamp(end, inside)) and (inside or not told(DELIVERED[True], '')):
+        # A repost of the same requisition and title was delivered too, in whichever of the two files.
+        if not any(d.execute(f'select 1 from {table} where i=? and (pid=? or group_id=? and title=?)', (r['i'], r['pid'], r['group_id'], r['title'])).fetchone()
+                   for table in DELIVERED.values()):
             seen.add(key)
             out.append((r['points'], r, json.loads(r['result'])))
     return sorted(out, key=lambda x: (-x[0], x[1]['company'], x[1]['title']))
@@ -454,7 +461,16 @@ def level(points):
     return next(name for least, name in ((95, 'Exceptional'), (90, 'Very strong'), (85, 'Strong'), (80, 'Suitable')) if points >= least) + f' ({points})'
 
 
-def write(path, rows, end):
+def dated(r, end, inside):
+    """The note on the job title. The seven columns have no date, and an old posting must not look like a new one."""
+    from rules import eastern, window
+    day = r['posted_day'] if r['date_class'] in (1, 2, 3) else None
+    if day and day < f'{eastern(window(end)[0]):%Y-%m-%d}':
+        return f'Posted {day}, before the window'
+    return f'Posted {day}' if day and inside else 'No reliable posting date'
+
+
+def write(path, rows, end, inside=True):
     """One sheet, seven columns. Written beside the target first, so that a failure leaves no half file."""
     import xlsxwriter
     from rules import eastern
@@ -471,8 +487,7 @@ def write(path, rows, end):
         t.write_row(n, 0, [r['entity'] or r['company'], r['title'], '', level(points), sponsorship(r, x['stated']), r['location'] or 'Not stated', minimum], body)
         if url := r['detail'] or r['apply']:
             t.write_url(n, 2, url, link)
-        # The seven columns have no date, and an old posting must not look like a new one.
-        t.write_comment(n, 1, f"Posted {r['posted_day']}" if r['posted_day'] else 'No proven posting date')
+        t.write_comment(n, 1, dated(r, end, inside))
         t.set_row(n, min(400, 16 * max(6, 1 + sum(1 + len(s) // 70 for s in minimum.split('\n')))))
     if not rows:
         t.merge_range(1, 0, 1, 6, f"No new job reached {CONFIG['minimum']} points and passed every mandatory check up to {eastern(end):%Y-%m-%d %H:%M} New York time.", body)
@@ -486,10 +501,10 @@ def write(path, rows, end):
 
 def deliver(d, path, end, inside=True):
     """A job counts as delivered only once it stands in a finished file."""
-    rows, table, at = shortlist(d, end, inside), DELIVERED[inside], stamp(end, inside)
-    write(path, rows, end)
+    rows, table, at = shortlist(d, end, inside), DELIVERED[inside], stamp(end)
+    write(path, rows, end, inside)
     with d:
-        # The same scan, or for the other list the same day, replaces its own file, and so its own entries.
+        # The day's file was replaced, and so are its entries.
         d.execute(f'delete from {table} where at=?', (at,))
         for points, r, _ in rows:
             d.execute(f'insert or ignore into {table} values(?,?,?,?,?,?)', (r['i'], r['pid'], r['group_id'], r['title'], points, at))
@@ -499,7 +514,6 @@ def deliver(d, path, end, inside=True):
 if __name__ == '__main__':
     from history import db, latest
     from legacy import clock
-    from rules import eastern
     if len(sys.argv) < 3:
         raise SystemExit(__doc__)
     d = db()
@@ -510,7 +524,9 @@ if __name__ == '__main__':
     print('Evaluated', run(d, resume), 'new or changed jobs')
     every, aside = d.execute('select count(*),sum(not relevant(title)) from active_us').fetchone()
     print('Set aside', aside or 0, 'of', every, 'US jobs with a clearly unrelated title')
-    # One file per scan, so that a list that was not opened yet is never overwritten by the next one.
-    for inside, name in ((True, f'Shortlist_{eastern(end):%Y-%m-%d_%H%M}.xlsx'), (False, f'Qualified_date_not_proven_{stamp(end, False)}.xlsx')):
-        path = Path(sys.argv[2]) / name
-        print(len(deliver(d, path, end, inside)), 'jobs in', path)
+    for inside, name in ((True, 'Shortlist'), (False, 'Qualified_outside_window')):
+        path = Path(sys.argv[2]) / f'{name}_{stamp(end)}.xlsx'
+        try:
+            print(len(deliver(d, path, end, inside)), 'jobs in', path)
+        except PermissionError:
+            raise SystemExit(f'Cannot write {path}. Close it in Excel and run match again. None of its new jobs counts as delivered.')

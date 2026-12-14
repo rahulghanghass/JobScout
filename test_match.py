@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree.ElementTree import fromstring
 import history, jobscout, match
 from history import apply_batch, cfg, clock, db
-from match import Resume, authorization, deliver, evaluate, level, readable, relevant, run, same_company, screen, shortlist, sponsorship, wanted
+from match import Resume, authorization, dated, deliver, evaluate, level, readable, relevant, run, same_company, screen, shortlist, sponsorship, wanted
 from fields import extract
 
 RESUME = """# Sample Person
@@ -264,7 +264,7 @@ class Delivery(unittest.TestCase):
         self.assertEqual(count(), 0, 'a file that was not written delivers nothing')
         self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'])
         self.assertEqual(count(), 1)
-        self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'], 'the same scan gives the same file')
+        self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'], 'the same day gives the same file')
         with zipfile.ZipFile(path) as z:
             self.assertEqual(len([n for n in z.namelist() if 'worksheets/sheet' in n and n.endswith('.xml')]), 1)
             text = z.read('xl/sharedStrings.xml').decode()
@@ -291,6 +291,40 @@ class Delivery(unittest.TestCase):
         with zipfile.ZipFile(path) as z:
             self.assertIn('No new job', z.read('xl/sharedStrings.xml').decode())
 
+    def test_a_second_scan_on_the_same_day_loses_no_delivered_job(self):
+        def files(end):
+            got = []
+            for inside in (True, False):
+                path = Path(self.folder.name) / f'{inside}.xlsx'
+                deliver(self.d, path, end, inside)
+                with zipfile.ZipFile(path) as z:
+                    got.append(re.findall(r'job=(\w+)', z.read('xl/sharedStrings.xml').decode()))
+            return got
+        fresh, old = [(p, f'Data Analyst {p}', JOB, 'Dec 14, 2026') for p in 'ABCDE'], [(p, f'Data Analyst {p}', JOB, 'Dec 1, 2026') for p in 'VWXY']
+        self.assertEqual(files(self.scan('2026-12-14T15:00:00+00:00', *fresh[:4], *old[:3])), [['A', 'B', 'C', 'D'], ['V', 'W', 'X']])
+        # Since then B needs a citizen, C and W got another title, V a date in the window. E and Y are new. D and X closed.
+        citizen = JOB.replace('Experience with Excel and SQL Server', 'Must be a U.S. citizen')
+        again = [fresh[0], (*fresh[1][:2], citizen, fresh[1][3]), ('C', 'Registered Nurse', *fresh[2][2:]), fresh[4],
+                 (*old[0][:3], 'Dec 14, 2026'), ('W', 'Registered Nurse', *old[1][2:]), old[3]]
+        end = self.scan('2026-12-14T20:00:00+00:00', *again)
+        self.d.execute("update jobs set status='removed' where pid in ('D','X')")
+        got = files(end)
+        self.assertEqual([sorted(x) for x in got], [['A', 'B', 'C', 'D', 'E'], ['V', 'W', 'X', 'Y']])
+        with zipfile.ZipFile(Path(self.folder.name) / 'True.xlsx') as z:
+            self.assertIn('only citizens', z.read('xl/sharedStrings.xml').decode(), 'a later refusal is shown')
+        self.assertEqual(files(end), got, 'and a third time')
+        # The next day nothing returns, in neither file, although both dates are still in the window.
+        new = ('F', 'Report Writer', JOB, 'Dec 15, 2026')
+        self.assertEqual(files(self.scan('2026-12-15T15:00:00+00:00', *fresh, *old, new)), [['F'], []])
+
+    def test_the_note_on_the_title_states_the_date(self):
+        end = clock('2026-12-14T15:00:00+00:00')
+        note = lambda day, kind, inside=False: dated(dict(posted_day=day, date_class=kind), end, inside)
+        self.assertEqual(note('2026-12-12', 2), 'Posted 2026-12-12, before the window')
+        self.assertEqual(note('2026-12-13', 2, True), 'Posted 2026-12-13')
+        # No date, contradictory dates, and a repost that claims a new one.
+        self.assertEqual({note(None, 5), note(None, 7), note('2026-12-14', 4), note('2026-12-01', 4)}, {'No reliable posting date'})
+
     def test_levels(self):
         self.assertEqual([level(n) for n in (80, 84, 85, 89, 90, 94, 95, 100)],
                          ['Suitable (80)', 'Suitable (84)', 'Strong (85)', 'Strong (89)', 'Very strong (90)', 'Very strong (94)', 'Exceptional (95)', 'Exceptional (100)'])
@@ -313,7 +347,8 @@ class Delivery(unittest.TestCase):
         self.assertTrue(r['pid'].startswith('JS-'))
         self.assertIsNone(r['official_id'])
         later = self.scan('2026-12-14T20:00:00+00:00', odd)
-        self.assertEqual(shortlist(self.d, later), [])
+        self.assertEqual([r['pid'] for _, r, _ in shortlist(self.d, later)], [r['pid']], 'still in the file of its day')
+        self.assertEqual(shortlist(self.d, self.scan('2026-12-15T15:00:00+00:00', odd)), [])
         self.assertEqual(self.d.execute('select pid from jobs').fetchall()[0][0], r['pid'])
 
     def test_titles(self):

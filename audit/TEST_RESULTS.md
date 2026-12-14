@@ -6,7 +6,7 @@
 |---|---|
 | cargo fmt, cargo clippy with warnings as errors | clean |
 | cargo test --locked | 45 passed |
-| Python unittest | 96 passed, 29 of them new |
+| Python unittest | 98 passed, 31 of them new |
 | JobScout.cmd demo | passed: 262 jobs, 129 US, 90 groups, 25 runs, 503 events |
 | JobScout.cmd parity | passed, recovery included |
 
@@ -30,13 +30,16 @@ Regression tests by task:
 | Mandatory screening | twelve tests in class Mandatory of test_match.py |
 | Years of experience | test_years_count_all_work_when_the_wording_is_open, with lines of two stored postings, and test_rejections (Registered Nurse) |
 | Relevance filter | only_clearly_unrelated_titles_are_set_aside (Rust) and test_unrelated_titles_are_stored_but_not_matched, both on title_cases.json |
-| Second list | test_jobs_outside_the_window_have_their_own_file_and_record |
+| Second list | test_jobs_outside_the_window_have_their_own_file_and_record, test_the_note_on_the_title_states_the_date |
+| Two scans on one day, one on the next | test_a_second_scan_on_the_same_day_loses_no_delivered_job |
 | Scoring | five tests in class Evidence of test_match.py |
 | H-1B history | test_extract_equals_the_research_workbook |
 | Found, recommended, delivered | test_only_the_finished_file_marks_a_job_as_recommended |
 | One run at a time | test_a_second_run_is_refused_until_the_first_ends |
 
 Checked by hand: all qualified jobs, the jobs with 76 points or more, every sentence about citizenship or clearance that did not reject a job in 1,618 descriptions, and 26 rejections with a single reason. One of those 26 is debatable: a degree "with emphasis in finance".
+
+The corrections JS-40 to JS-42 were run on a copy of the database of 14 December, without a new collection: both delivered jobs are in the renamed file with the right note, and a file locked by another program stops the run with a message.
 
 Not tested live: a dated Shortlist with real jobs, and a second day.
 

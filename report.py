@@ -69,7 +69,7 @@ tab('Overview','01    |    Daily discovery pilot     /     '+str(len(cfg))+' sel
     ['Newly discovered',len(today),'Recent postings that no earlier run listed. Found, not recommended. Listed by earlier runs: '+str(earlier)+'.'],
     ['Set aside by title',sum(not relevant(r['title']) for r in us),'US postings with a clearly unrelated title, such as nursing. Stored, but neither described nor matched. The lists are in matching.json.'],
     ['Evaluated against the resume',len(matches),'US postings with a relevant title and a description. '+(', '.join(f'{k}: {n}' for k,n in Counter(r['outcome'] for r in matches).most_common()) or 'No resume was given')+'. See the Matching sheet.'],
-    ['Delivered as recommendations',len(delivered),'Postings that stood in a finished Shortlist file ('+str(len(stored('recommended','at')))+') or Qualified_date_not_proven file ('+str(len(stored('recommended_undated','at')))+').'],
+    ['Delivered as recommendations',len(delivered),'Postings that stood in a finished Shortlist file ('+str(len(stored('recommended','at')))+') or Qualified_outside_window file ('+str(len(stored('recommended_undated','at')))+').'],
     ['New without a date',len(undated),'First seen inside the window, but the source gives no usable publication date. They are not counted as recent.'],
     ['Reposted',len(reposts),'On the board before the date the portal now shows, or back after removal.'],
     ['Unknown location',len(unknown),'Listed postings with no evidence for or against a US location.'],
@@ -102,8 +102,8 @@ jobs('Recent Postings',hot,'Window '+span+'. Class 3 comes from a label such as 
 by_id={(r['i'],r['pid']):r for r in us};fresh={(r['i'],r['pid']) for r in hot}
 shown=[(m,by_id[m['i'],m['pid']],json.loads(m['result'])) for m in matches if (m['i'],m['pid']) in by_id]
 shown=[(m,r,x) for m,r,x in shown if wanted(r['title']) or (m['score'] or 0)>=70 and m['outcome']!='rejected']
-tab('Matching','Comparison with the resume    /    '+str(len(shown))+' records','Titles on the list in matching.json, and any other job with 70 points or more. Qualified jobs from the date window enter the Shortlist file, all others the Qualified_date_not_proven file. Review means that a mandatory point could not be confirmed.',
-    ['Outcome','Score','Company','Title','Location','Posted day','In date window','Delivered UTC','Mandatory points failed or unconfirmed','Score by part','Check yourself','H-1B evidence','Job'],[17,9,26,38,28,13,12,22,70,80,50,60,14],
+tab('Matching','Comparison with the resume    /    '+str(len(shown))+' records','Titles on the list in matching.json, and any other job with 70 points or more. Qualified jobs from the date window enter the Shortlist file, all others the Qualified_outside_window file. Review means that a mandatory point could not be confirmed.',
+    ['Outcome','Score','Company','Title','Location','Posted day','In date window','Delivered (New York day)','Mandatory points failed or unconfirmed','Score by part','Check yourself','H-1B evidence','Job'],[17,9,26,38,28,13,12,22,70,80,50,60,14],
     [[m['outcome'],m['score'],r['entity'] or r['company'],r['title'],r['location'],r['posted_day'] or 'Not proven','Yes' if (m['i'],m['pid']) in fresh else 'No',fmt(delivered.get((m['i'],m['pid']))),'\n'.join(x['problems']),'\n'.join(x['reasons']),'\n'.join(x['notes']),sponsorship(r,x['stated']),r['detail']] for m,r,x in shown],110)
 jobs('New without date',undated,'First seen in this window. The source shows no usable publication date, so these may be older than they look.')
 jobs('Reposts',reposts,'The portal date is later than the first sighting, or the posting returned after removal. Not part of Recent Postings.')

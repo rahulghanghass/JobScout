@@ -7,11 +7,11 @@
 - **Hiring companies:** entities and official sources for all shared boards that can be read.
 - **Matching:** match.py, matching.json, sponsors.json, the `match` action and `--resume`.
 - **Report:** "Shortlist" is now "Newly discovered". New sheet Matching. The personal list is a file of its own with seven columns: company, title, link, level, sponsorship, location, minimum qualifications.
-- **Delivery:** tables `recommended` (Shortlist) and `recommended_undated` (Qualified_date_not_proven), filled only after the file is complete.
-- **Relevance filter:** clearly unrelated titles are stored, but neither described nor matched. boards.rs and match.py share the lists in matching.json and the examples in title_cases.json.
+- **Delivery:** tables `recommended` (Shortlist) and `recommended_undated` (Qualified_outside_window), filled only after the file is complete. One file of each per day. A second scan on the same day keeps every job delivered before.
+- **Relevance filter:** clearly unrelated titles are stored, but neither described nor matched. Fitting words win over unrelated ones, and licensed professions are always out. boards.rs and match.py share the lists in matching.json and the examples in title_cases.json.
 - **Years of experience:** open wording counts all professional experience. Fewer years in a named area mean review. Only too little experience in total, a licensed profession or an unknown system reject.
 - **Lock:** two copies of this version cannot read portals at the same time.
-- **Corrections:** JS-33 to JS-39.
+- **Corrections:** JS-33 to JS-42.
 - **Not changed:** research workbooks, history.sqlite, Pilot_results.xlsx, captured responses, and the validation copy.
 
 ## Development phase, branch `dev/pilot-100`

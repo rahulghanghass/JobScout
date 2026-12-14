@@ -2,7 +2,6 @@
  "Data Analyst": true,
  "Sr. Nursing Informatics Specialist- Remote": true,
  "Physician Contracting Analyst CHP": true,
- "Registered Nurse Coding Auditor (RN license plus CCS or CIC)": true,
  "Chief Information Security Officer": true,
  "City Clerk": true,
  "Management Analyst II": true,
@@ -23,5 +22,14 @@
  "Registered Nurse Training Program": false,
  "Custodian (C++)": false,
  "Correctional Officer": false,
- "Assistant Professor of Biology": false
+ "Assistant Professor of Biology": false,
+ "Supply Chain Surgical Specialist": true,
+ "Surgical Services Business Intelligence Lead": true,
+ "Patient Care Logistics Coordinator": true,
+ "HVAC Forecasting Lead": true,
+ "Registered Nurse Coding Auditor (RN license plus CCS or CIC)": false,
+ "Program Manager - Supply Chain Resiliency (RN)": false,
+ "Oncology Informatics Pharmacist | Remote or Hybrid": false,
+ "Nurse Data Analyst": false,
+ "Imaging Systems Technologist": false
 }
