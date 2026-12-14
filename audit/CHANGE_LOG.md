@@ -1,5 +1,21 @@
 # Change log
 
+## Development phase, branch `dev/pilot-100`
+
+- **Daily list:** calendar window in New York time, seven date evidence classes, Shortlist, Recent Postings and New without date. The strict 24-hour rule is optional.
+- **Identifiers:** identity.py. Jobs without an official number are kept, and official numbers are stored apart from JobScout IDs.
+- **Employers:** employers.json covers all 100 employers, each with one of six statuses.
+- **Readers:** `src/portals.rs` for iCIMS Jibe, Taleo, SuccessFactors, Phenom, PageUp, Avature, BambooHR, Trakstar and the City of Hope site. Workday boards above 2,000 jobs are read by job family.
+- **Partial lists:** they add jobs and never remove any.
+- **Locations:** locations.json with reviewed site names and their sources.
+- **Hiring companies:** shared boards are released per posting, and the relation to the H-1B employer is shown.
+- **Derived fields:** fields.py and the table `job_fields`.
+- **Report:** coverage.py writes Employer_coverage.xlsx.
+- **Database:** SQLite 3.54.1, new columns, and descriptions stored once. Older databases are upgraded when opened.
+- **Not changed:** research workbooks, history.sqlite, Pilot_results.xlsx and captured responses.
+
+## Audit phase
+
 Branch `audit/2026-12-13`. The starting point is tagged `audit-baseline-20261213` (commit 3264443).
 
 ## Collector

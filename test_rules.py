@@ -119,6 +119,8 @@ class Places(unittest.TestCase):
     def test_hiring_entity(self):
         c = dict(review='Verify', entities={'Global Montello Group Corp.': 'affiliate'})
         self.assertEqual(hiring(c, 'GLOBAL MONTELLO GROUP CORP'), ('affiliate', ''))
+        self.assertEqual(hiring(c, '469g Global Montello Group Corp.'), ('affiliate', ''))
+        self.assertEqual(hiring(c, '469g Global Montello Group Korea Corp.')[0], '')
         self.assertEqual(hiring(c, 'Someone Else LLC'), ('', 'Verify. Hiring entity: Someone Else LLC'))
         self.assertEqual(hiring(c, None), ('', 'Verify. Hiring entity: not read yet'))
         self.assertEqual(hiring(dict(review='Verify'), 'X'), ('', 'Verify'))

@@ -1,5 +1,7 @@
 # JobScout audit report
 
+*Record of the audit phase, tag `audit-complete-20261213`. For the current state see STATUS.md, PLATFORM_COVERAGE.md and BUG_REGISTER.md.*
+
 Date: 13 December 2026. Scope: the 23 configured employers of the 100-employer pilot.
 
 **Result: ready for a limited supervised pilot.** The collector now reads whole boards instead of samples, and the defects that could stop it or hide jobs are corrected. It is not ready to run unattended, because it has been observed on only one calendar day.

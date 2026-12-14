@@ -157,7 +157,8 @@ def geography(location, stated, places=()):
 
 def hiring(c, entity):
     """(relation to the original H-1B employer, reason to hold the posting)."""
-    bare = lambda s: re.sub('[^a-z0-9]', '', s.lower())
+    # Siemens puts its company code first: "469g Siemens Healthcare Diagnostics Inc."
+    bare = lambda s: re.sub(r'^\d{3}[a-z]\s+|[^a-z0-9]', '', s.lower())
     known = {bare(k): v for k, v in c.get('entities', {}).items()}
     relation = known.get(bare(entity or ''))
     if relation:

@@ -1,5 +1,15 @@
 # Architecture review
 
+## Update after the development phase
+
+The structure is the same. `src/portals.rs` holds the new readers, and identity.py, rules.py and fields.py hold rules that were inside history.py or did not exist. Measured on the full run of 60 employers:
+
+- 23,696 jobs, about 1 hour 40 minutes with at most 20 descriptions per employer, 33 MB history file.
+- Workday takes nearly all of that time. Its employers share one limit of one request every five seconds.
+- Descriptions are now stored once (point 3 below). All lookups use an index.
+
+More Workday employers therefore mean a proportionally longer run. The projection below assumed separate limits and is too optimistic for Workday.
+
 ## Structure
 
 - **Rust** (`src/main.rs`, `src/boards.rs`): requests, rate limits, retries, feeds, full boards, queue and recovery.

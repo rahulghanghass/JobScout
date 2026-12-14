@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-30 issues, all corrected. JS-19, JS-20 and JS-24 to JS-30 belong to the development phase after the audit. Each entry names what remains.
+31 issues, all corrected. JS-19, JS-20 and JS-24 to JS-31 belong to the development phase after the audit. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -36,6 +36,7 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-28 | High | Corrected | A repeated job on a page was accepted as proof of a complete list. |
 | JS-29 | Medium | Corrected | Workday limits requests across all its customers. |
 | JS-30 | Low | Corrected | The demo failed when its database already existed. |
+| JS-31 | Medium | Corrected | Jobs of the original Siemens employer were held by mistake. |
 
 ## JS-01 (Critical)
 
@@ -426,3 +427,16 @@ The demo failed when its database already existed.
 - **Status:** Corrected
 - **Regression test:** JobScout.cmd demo twice.
 - **Remaining limit:** None known.
+
+## JS-31 (Medium)
+
+Jobs of the original Siemens employer were held by mistake.
+
+- **Where:** rules.py, found in the full run
+- **Evidence:** Postings name "469g Siemens Healthcare Diagnostics Inc.". The reviewed name has no code in front.
+- **Root cause:** The names were compared with the company code included.
+- **Impact:** Jobs of employer 89 stayed in Held for review.
+- **Correction:** A leading code of three digits and a letter is ignored in the comparison. The name is stored as published.
+- **Status:** Corrected
+- **Regression test:** test_hiring_entity.
+- **Remaining limit:** Varian and other group companies stay held. They are not on the reviewed list.

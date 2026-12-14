@@ -20,13 +20,20 @@ No critical or high security issue was found.
 
 ## Dependencies
 
-273 locked packages were checked against the OSV database on 13 December 2026.
+272 locked packages were checked again against the OSV database after the sqlx update, on 13 December 2026.
 
 | Package | Advisory | Assessment |
 |---|---|---|
-| libsqlite3-sys 0.30.1 | RUSTSEC-2026-0459 | Needs a hostile database and WAL file on this computer. JobScout opens only its own files and does not use WAL. |
 | chrono 0.4.46 | RUSTSEC-2026-0543 | Unmaintained, no vulnerability |
 | fxhash 0.2.1 | RUSTSEC-2025-0057 | Unmaintained, no vulnerability |
+
+The SQLite advisory RUSTSEC-2026-0459 no longer applies to the Rust program (libsqlite3-sys 0.40.0, SQLite 3.54.1). OSV does not cover the SQLite 3.45.3 inside Python 3.12.5, which is still affected. The issue needs a hostile database and WAL file on this computer.
+
+## Development phase
+
+- Job identifiers from websites are used in a request only when they contain safe characters. Otherwise the job is stored without its description.
+- A challenge page (HTTP 202 or a redirect to another site) counts as a refusal. Nothing is done to get past it.
+- The UKG reader was removed because robots.txt disallows its request.
 
 ## Remaining risks
 
