@@ -1,5 +1,41 @@
 # Test results
 
+## Matching phase, 14 December 2026
+
+| Check | Result |
+|---|---|
+| cargo fmt, cargo clippy with warnings as errors | clean |
+| cargo test --locked | 44 passed |
+| Python unittest | 90 passed, 23 of them new |
+| JobScout.cmd demo | passed: 262 jobs, 129 US, 90 groups, 25 runs, 503 events |
+| JobScout.cmd parity | passed, recovery included |
+
+| Live run, folder `match` | Result |
+|---|---|
+| m01, 13 boards, most of them shared | 13 of 13 |
+| m02, all 55 boards | 54 of 55. Paused after 27 boards to lower the number of descriptions from 200 to 50, then resumed under the same ID. AdventHealth gave 3,994 of 3,995 jobs and was rejected. |
+| m02 repeated | AdventHealth read completely, 3,992 jobs. 55 of 55 in about 3 hours 10 minutes altogether. |
+| m03, 11 boards again | 11 of 11 in 4 minutes. 23,727 jobs before and after, none lost, none twice. |
+| Kansas State University (46) | The job pages answered with a challenge after three descriptions. Reading stopped, the list was kept. |
+
+Regression tests by task:
+
+| Task | Tests |
+|---|---|
+| Locations | test_codes_that_prove_a_country_and_codes_that_do_not, test_other_jobs_of_the_same_portal_prove_a_place, test_a_stored_unknown_place_is_solved_by_a_later_job |
+| Description priority | The Workday order test in `src/boards.rs` (recent and relevant first, jobs abroad not read) |
+| Hiring companies | test_hiring_entity, test_history_is_never_lent_to_another_company |
+| Custom identifiers | test_a_job_without_a_number_keeps_its_id_and_is_delivered_once |
+| Mandatory screening | nine tests in class Mandatory of test_match.py |
+| Scoring | five tests in class Evidence of test_match.py |
+| H-1B history | test_extract_equals_the_research_workbook |
+| Found, recommended, delivered | test_only_the_finished_file_marks_a_job_as_recommended |
+| One run at a time | test_a_second_run_is_refused_until_the_first_ends |
+
+Checked by hand: all qualified jobs, the jobs with 76 points or more, every sentence about citizenship or clearance that did not reject a job in 1,618 descriptions, and 26 rejections with a single reason. One of those 26 is debatable: a degree "with emphasis in finance".
+
+Not tested live: a delivery with real jobs, and a second day.
+
 ## Development phase, 13 and 14 December 2026
 
 | Check | Result |

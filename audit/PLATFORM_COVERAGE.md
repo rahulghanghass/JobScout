@@ -1,6 +1,6 @@
 # Platform coverage
 
-Observed live on 13 December 2026 in New York (14 December UTC), runs pilot01 and pilot02. The same data per employer, with date evidence and affiliations, is in `Employer_coverage.xlsx`.
+Observed live on 14 December 2026, runs m01, m02 and m03 in `runs/match`. The same data per employer, with date evidence and affiliations, is in `Employer_coverage.xlsx`.
 
 | Status | Employers |
 |---|---:|
@@ -13,7 +13,7 @@ Observed live on 13 December 2026 in New York (14 December UTC), runs pilot01 an
 
 ## Whole boards
 
-The number of different jobs equals the total that the portal states. "US jobs" counts jobs with US evidence that are not held. It is low where few descriptions were read: Workday lists name no country, so a job counts as US only after its description was read. These runs read at most 20 descriptions per employer. Normal runs read up to 200, recent jobs first.
+The number of different jobs equals the total that the portal states. "US jobs" counts jobs with US evidence that are not held. The first 27 boards of run m02 read at most 200 descriptions each, the others 50, relevant jobs first.
 
 "Under review" means that the board serves several companies. Its jobs are held until a posting names a verified hiring company.
 
@@ -21,53 +21,53 @@ The number of different jobs equals the total that the portal states. "US jobs" 
 |---:|---|---|---:|---:|---:|---|
 | 63 | DataLab USA | Lever | 14, no total stated | 14 | 14 |  |
 | 80 | Flexport | Greenhouse | 227 of 227 | 115 | 227 |  |
-| 0 | Unifi Aviation, LLC | Avature | 748 of 748 | 20 | 20 |  |
-| 2 | Federal-Mogul Motorparts | SAP SuccessFactors | 96 of 96 | 0 | 0 | Yes |
-| 4 | Crocs, Inc. | SAP SuccessFactors | 510 of 510 | 359 | 60 |  |
-| 5 | Adventist Health System/Sunbelt, Inc. | Workday | 4,018 of 4,018 | 40 | 40 |  |
-| 7 | HONDA DEVELOPMENT & MANUFACTURING OF AMERICA, LLC | Phenom | 303 of 303 | 0 | 0 | Yes |
-| 8 | Administrators of the Tulane Educational Fund | Oracle Recruiting Cloud | 187 of 187 | 187 | 40 |  |
-| 9 | APL Logistics Americas, Ltd. | Oracle Recruiting Cloud | 85 of 85 | 0 | 0 | Yes |
-| 10 | NORTHWELL HEALTH | Oracle Recruiting Cloud | 1,316 of 1,316 | 1,317 | 40 |  |
-| 11 | Shelby County Government | Oracle Recruiting Cloud | 140 of 140 | 140 | 20 |  |
+| 0 | Unifi Aviation, LLC | Avature | 748 of 748 | 718 | 230 |  |
+| 2 | Federal-Mogul Motorparts | SAP SuccessFactors | 96 of 96 | 50 | 64 | Yes |
+| 4 | Crocs, Inc. | SAP SuccessFactors | 510 of 510 | 359 | 260 |  |
+| 5 | Adventist Health System/Sunbelt, Inc. | Workday | 3,992 of 3,992 | 3,992 | 227 |  |
+| 7 | HONDA DEVELOPMENT & MANUFACTURING OF AMERICA, LLC | Phenom | 303 of 303 | 177 | 222 | Yes |
+| 8 | Administrators of the Tulane Educational Fund | Oracle Recruiting Cloud | 187 of 187 | 187 | 187 |  |
+| 9 | APL Logistics Americas, Ltd. | Oracle Recruiting Cloud | 85 of 85 | 27 | 27 | Yes |
+| 10 | NORTHWELL HEALTH | Oracle Recruiting Cloud | 1,254 of 1,254 | 1,254 | 239 |  |
+| 11 | Shelby County Government | Oracle Recruiting Cloud | 140 of 140 | 140 | 140 |  |
 | 12 | AAA Life Insurance Company | iCIMS | 16 of 16 | 16 | 16 |  |
-| 13 | Global GP | Workday | 1,832 of 1,832 | 20 | 20 | Yes |
-| 18 | The College of William and Mary | Workday | 95 of 95 | 40 | 40 |  |
-| 19 | Americold Logistics LLC | Oracle Recruiting Cloud | 173 of 173 | 149 | 20 |  |
+| 13 | Global GP | Workday | 1,832 of 1,832 | 70 | 70 | Yes |
+| 18 | The College of William and Mary | Workday | 95 of 95 | 94 | 90 |  |
+| 19 | Americold Logistics LLC | Oracle Recruiting Cloud | 173 of 173 | 149 | 83 |  |
 | 22 | Visiting Nurse Service of New York | iCIMS Jibe | 194 of 194 | 194 | 194 |  |
 | 23 | Sarasota County Government | Workday | 18 of 18 | 17 | 18 |  |
-| 25 | Oticon | iCIMS Jibe | 145 of 145 | 0 | 145 | Yes |
-| 26 | ALM First Analytics | BambooHR | 3 of 3 | 0 | 0 | Yes |
-| 28 | VCU Health System Authority | Workday | 494 of 494 | 20 | 20 |  |
-| 29 | City of Memphis | Oracle Recruiting Cloud | 27 of 27 | 27 | 20 |  |
-| 30 | Detroit Diesel | Workday | 62 of 62 | 13 | 20 | Yes |
-| 31 | University of St. Thomas | iCIMS | 21 of 21 | 20 | 20 |  |
+| 25 | Oticon | iCIMS Jibe | 145 of 145 | 145 | 145 | Yes |
+| 26 | ALM First Analytics | BambooHR | 3 of 3 | 2 | 3 | Yes |
+| 28 | VCU Health System Authority | Workday | 495 of 495 | 495 | 70 |  |
+| 29 | City of Memphis | Oracle Recruiting Cloud | 26 of 26 | 26 | 26 |  |
+| 30 | Detroit Diesel | Workday | 58 of 58 | 52 | 58 | Yes |
+| 31 | University of St. Thomas | iCIMS | 21 of 21 | 21 | 21 |  |
 | 33 | enFocus, Inc. | Trakstar Hire | 2, no total stated | 0 | 2 |  |
-| 34 | Travel Guard Assist | SAP SuccessFactors | 702 of 702 | 0 | 0 | Yes |
-| 37 | Community Health System | iCIMS | 158 of 158 | 40 | 40 |  |
-| 39 | EverCommerce Solutions Inc. | Workday | 77 of 77 | 38 | 20 |  |
-| 40 | Amica Mutual Insurance Company | Workday | 23 of 23 | 20 | 20 |  |
-| 45 | Bronson Health Care Group, Inc. | Workday | 452 of 452 | 20 | 20 |  |
-| 46 | Kansas State University | PageUp | 76 of 76 | 76 | 3 |  |
-| 47 | SelectHealth, Inc. | Workday | 1,474 of 1,474 | 0 | 0 | Yes |
-| 50 | Ultradent Products, Inc. | Workday | 22 of 22 | 20 | 20 |  |
-| 52 | Suffolk University | Workday | 30 of 30 | 20 | 20 |  |
-| 55 | Nordson Corporation | Workday | 243 of 243 | 133 | 20 |  |
-| 58 | Bunge North America, Inc. | SAP SuccessFactors | 775 of 775 | 0 | 0 | Yes |
-| 59 | Georgetown University | Workday | 121 of 121 | 20 | 20 |  |
+| 34 | Travel Guard Assist | SAP SuccessFactors | 700 of 700 | 140 | 214 | Yes |
+| 37 | Community Health System | iCIMS | 158 of 158 | 158 | 158 |  |
+| 39 | EverCommerce Solutions Inc. | Workday | 77 of 77 | 43 | 70 |  |
+| 40 | Amica Mutual Insurance Company | Workday | 23 of 23 | 23 | 23 |  |
+| 45 | Bronson Health Care Group, Inc. | Workday | 452 of 452 | 450 | 70 |  |
+| 46 | Kansas State University | PageUp | 75 of 75 | 75 | 6 |  |
+| 47 | SelectHealth, Inc. | Workday | 1,420 of 1,420 | 52 | 52 | Yes |
+| 50 | Ultradent Products, Inc. | Workday | 22 of 22 | 22 | 22 |  |
+| 52 | Suffolk University | Workday | 30 of 30 | 30 | 30 |  |
+| 55 | Nordson Corporation | Workday | 243 of 243 | 153 | 70 |  |
+| 58 | Bunge North America, Inc. | SAP SuccessFactors | 775 of 775 | 127 | 140 | Yes |
+| 59 | Georgetown University | Workday | 120 of 120 | 111 | 70 |  |
 | 61 | Springs Window Fashions | iCIMS | 22 of 22 | 18 | 22 |  |
-| 62 | Montefiore Medical Center | Workday | 333 of 333 | 20 | 20 |  |
-| 65 | Premier Bankcard LLC | Workday | 59 of 59 | 20 | 20 | Yes |
-| 68 | Meritor Heavy Vehicle Systems | Oracle Recruiting Cloud | 1,033 of 1,033 | 0 | 0 | Yes |
-| 69 | Ochsner Clinic Foundation | Workday | 1,793 of 1,793 | 20 | 20 |  |
+| 62 | Montefiore Medical Center | Workday | 333 of 333 | 332 | 70 |  |
+| 65 | Premier Bankcard LLC | Workday | 59 of 59 | 59 | 59 | Yes |
+| 68 | Meritor Heavy Vehicle Systems | Oracle Recruiting Cloud | 1,026 of 1,026 | 474 | 54 | Yes |
+| 69 | Ochsner Clinic Foundation | Workday | 1,795 of 1,795 | 1,780 | 70 |  |
 | 71 | Lakeview Loan Servicing, LLC | iCIMS Jibe | 0 of 0 | 0 | 0 |  |
-| 75 | Christiana Care Health Services, Inc. | Workday | 368 of 368 | 20 | 20 |  |
+| 75 | Christiana Care Health Services, Inc. | Workday | 356 of 356 | 356 | 70 |  |
 | 77 | MSA Worldwide, LLC | iCIMS Jibe | 102 of 102 | 62 | 102 |  |
-| 79 | Capital One, National Association | Workday | 2,074 of 2,074 | 19 | 20 |  |
-| 83 | Eisai Inc. | Workday | 56 of 56 | 21 | 20 |  |
-| 84 | Ally Bank | Workday | 68 of 68 | 20 | 20 |  |
-| 88 | Choctaw Nation of Oklahoma | Oracle Recruiting Cloud | 131 of 131 | 131 | 20 |  |
-| 89 | Siemens Healthcare Diagnostics | Workday | 544 of 544 | 16 | 40 | Yes |
+| 79 | Capital One, National Association | Workday | 2,075 of 2,075 | 1,893 | 70 |  |
+| 83 | Eisai Inc. | Workday | 56 of 56 | 56 | 56 |  |
+| 84 | Ally Bank | Workday | 68 of 68 | 68 | 68 |  |
+| 88 | Choctaw Nation of Oklahoma | Oracle Recruiting Cloud | 122 of 122 | 122 | 79 |  |
+| 89 | Siemens Healthcare Diagnostics | Workday | 544 of 544 | 65 | 90 | Yes |
 
 ## Partial lists
 
@@ -75,12 +75,12 @@ The portal shows fewer jobs than it states, or its total looks like a display li
 
 | ID | Employer | Platform | Jobs | US jobs | Descriptions read | Under review |
 |---:|---|---|---:|---:|---:|---|
-| 60 | Temple University--A Commonwealth University | Taleo | 87 of 102 | 87 | 20 |  |
-| 64 | City of Hope National Medical Center | City of Hope site | 531 of 533 | 60 | 60 |  |
-| 70 | Dallas Independent School District | Taleo | 491 of 521 | 476 | 20 |  |
-| 81 | Chicago Public Schools | Taleo | 841 of 927 | 835 | 80 |  |
-| 82 | University of Colorado | Avature | 100 of 100 | 20 | 20 |  |
-| 86 | University of Pittsburgh | Taleo | 183 of 206 | 0 | 40 |  |
+| 60 | Temple University--A Commonwealth University | Taleo | 87 of 102 | 87 | 87 |  |
+| 64 | City of Hope National Medical Center | City of Hope site | 533 of 532 | 525 | 270 |  |
+| 70 | Dallas Independent School District | Taleo | 491 of 521 | 476 | 220 |  |
+| 81 | Chicago Public Schools | Taleo | 842 of 918 | 835 | 278 |  |
+| 82 | University of Colorado | Avature | 100 of 100 | 100 | 100 |  |
+| 86 | University of Pittsburgh | Taleo | 183 of 205 | 183 | 90 |  |
 
 One known page only: 14 University of New Mexico (Cornerstone), 27 Massachusetts Bay Transportation Authority (GovernmentJobs / NEOGOV), 38 Lehigh University (PageUp classic), 67 Polyplex USA (UKG Pro), 74 The Cellular Connection (Dayforce).
 
@@ -148,5 +148,5 @@ One known page only: 14 University of New Mexico (Cornerstone), 27 Massachusetts
 
 - **Dates.** Only Greenhouse states a first publication time. Workday gives "Posted Today" labels in the list and a start date on the job page. Oracle and iCIMS give the start of the current posting. SuccessFactors refreshes its dates, so they count as unknown. No time is added to a plain date.
 - **Official numbers.** Workday, SuccessFactors, iCIMS and others show the number only in the job address. Its source is then "job URL identifier". Employer 5 has 9 jobs without any number.
-- **Locations.** The University of Pittsburgh (86) names departments, not places, so its jobs stay in Unknown location.
+- **Locations.** The University of Pittsburgh (86) names departments, not places. Its jobs count as US because the university states that all its campuses are in Pennsylvania. 393 jobs stay unknown, most of them at Siemens Healthineers (89), which uses site codes, and Zurich (34), which hides further places behind "+2 more".
 - **Permission.** robots.txt is checked for every board. The terms of use of each site were not reviewed.

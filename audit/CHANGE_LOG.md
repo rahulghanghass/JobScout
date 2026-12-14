@@ -1,5 +1,17 @@
 # Change log
 
+## Matching phase, branch `dev/matching`
+
+- **Locations:** rules.py learns from the other jobs of a portal, from the job address and from reviewed employer-wide rows. `history.py locate` does this for stored jobs.
+- **Reading order:** recent and relevant jobs first, with a skill search on large Workday boards. Jobs abroad are not opened.
+- **Hiring companies:** entities and official sources for all shared boards that can be read.
+- **Matching:** match.py, matching.json, sponsors.json, the `match` action and `--resume`.
+- **Report:** "Shortlist" is now "Newly discovered". New sheet Matching. The personal list is a file of its own with seven columns.
+- **Delivery:** table `recommended`, filled only after that file is complete.
+- **Lock:** two copies of this version cannot read portals at the same time.
+- **Corrections:** JS-33 to JS-38.
+- **Not changed:** research workbooks, history.sqlite, Pilot_results.xlsx, captured responses, and the validation copy.
+
 ## Development phase, branch `dev/pilot-100`
 
 - **Daily list:** calendar window in New York time, seven date evidence classes, Shortlist, Recent Postings and New without date. The strict 24-hour rule is optional.

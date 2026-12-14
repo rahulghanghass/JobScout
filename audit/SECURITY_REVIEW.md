@@ -35,7 +35,13 @@ The SQLite advisory RUSTSEC-2026-0459 no longer applies to the Rust program (lib
 - A challenge page (HTTP 202 or a redirect to another site) counts as a refusal. Nothing is done to get past it.
 - The UKG reader was removed because robots.txt disallows its request.
 
+## Matching phase
+
+- The resume is read at run time. Its path, name and text are not stored in the repository or sent anywhere. `private/` and `runs/` are ignored by git and left out of the package.
+- `history.sqlite` in a live folder and the two workbooks quote single resume lines as evidence. Treat that folder as personal.
+- The text of postings is compared with fixed patterns and never executed. Workbook cells are written as text, without formulas.
+
 ## Remaining risks
 
-- The history file is not encrypted. It holds public job data only. Review this before resumes are stored.
+- The history file is not encrypted. With matching it also holds quoted resume lines.
 - The robots.txt files of the two feed hosts were checked by hand in this audit. The collector does not check them on each run.

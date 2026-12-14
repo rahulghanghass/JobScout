@@ -2,11 +2,18 @@
 
 ## Current status
 
-Ready for a limited supervised pilot. Not certified for unattended daily use, because all live evidence comes from the night of 13 to 14 December 2026.
+Ready for a limited supervised pilot. Not certified for unattended daily use, because all live evidence comes from 13 and 14 December 2026.
 
 ### What works
 
 - All 100 pilot employers are configured: 49 with a whole board, 11 with partial retrieval, 11 with restricted access, 4 on an unsupported platform, 14 for manual review and 11 without a confirmed portal.
+- **Matching phase (branch `dev/matching`, database `runs/match`, 14 December 2026).** Run m02 read all 55 boards. One, AdventHealth, stopped one job short of its total, was rejected and succeeded when the run was repeated. Run m03 read 11 boards again: no job lost, none twice.
+- **Locations.** Of 15,227 jobs without a known location, 14,558 are now US, 272 abroad, 2 both, and 395 still unknown. After m03, 393 of all 23,727 jobs are unknown.
+- **Descriptions.** 5,422 jobs have one, compared with 1,748 before. Relevant titles and recent jobs are read first.
+- **Shared boards.** Every shared board that can be read has reviewed company names. Held jobs fell from 7,044 to 4,975.
+- **Matching.** 4,961 US jobs were compared with the resume: 2 qualified, 2,757 below 80 points, 1,725 rejected, 477 for review. All qualified jobs were read by hand. The first reading found three false matches out of five, which led to JS-37 and JS-38.
+- **Personal shortlist.** Empty for the window of 13 and 14 December: none of its 40 recent jobs qualified. Nothing is marked as delivered. The two qualified jobs lie outside the window (one from 10 December, one without a posting date).
+- **Stable identifiers.** All 23,705 JobScout IDs of the pilot database are unchanged, including the nine without an official number.
 - Run pilot01 read all 60 supported employers without a failure: 49 whole boards, 6 partial lists and 5 known pages. It stored 23,696 jobs in about 1 hour 40 minutes.
 - Run pilot02 read 17 of them again. It found 9 new jobs and 2 that had gone from the lists. One employer (Honda, 7) failed, was corrected and passed in pilot03.
 - The calendar shortlist held 29 US jobs after pilot01 and 34 after the later runs. No job was listed twice.
@@ -15,9 +22,12 @@ Ready for a limited supervised pilot. Not certified for unattended daily use, be
 
 ### What does not work yet
 
-- **Location of Workday jobs.** 15,227 jobs have no known location, most of them on Workday, where only the job page names the country. Job pages are read a limited number per run, recent jobs first. The others follow on later runs.
-- **Dates.** Only Greenhouse states a first publication. Most portals state the start of the current posting, which can be a repost. SuccessFactors dates are not usable, so new Crocs (4) jobs appear only in New without date. The other three such boards (2, 34 and 58) are held anyway.
-- **Shared boards.** 7,044 jobs are held, because the posting names no reviewed hiring company or was not read yet. Meritor (68) stays held, because its postings name no legal employer.
+- **Descriptions.** About 12,200 US jobs have no description yet and cannot be matched. They follow on later runs.
+- **Weaker location evidence.** 2,278 jobs count as US because the employer officially states that all its sites are there. The workbook names this source for each job.
+- **Rule-based matching.** It knows the words in `matching.json` and nothing else. It can miss a requirement in unusual words, and it can undervalue a suitable job. Read each posting before you apply. No US job was checked by a second person.
+- **Delivery with real jobs** was tested with fixtures only, because no job qualified inside the window.
+- **Dates.** Only Greenhouse states a first publication. Most portals state the start of the current posting, which can be a repost. SuccessFactors boards (2, 4, 34 and 58) and Unifi (0) give no usable date, so their jobs never enter the dated shortlist.
+- **Shared boards.** 4,975 jobs are still held. Their postings were not read yet, because only relevant titles are opened on boards with too many jobs, or they name a company that is not on the reviewed list.
 - **Partial lists.** Closed jobs on employers 60, 64, 70, 81, 82 and 86 stay listed.
 - **40 employers** cannot be read. PLATFORM_COVERAGE.md gives the reason for each.
 - **Not observed live:** a removal, which needs two runs at least 24 hours apart, a confirmed repost, and a normal weekday.
