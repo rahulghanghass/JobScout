@@ -1,5 +1,58 @@
 # Test results
 
+## Validation, 14 December 2026
+
+All times are New York time. No code, configuration or setting was changed in any copy. The runs did not overlap.
+
+| | val-day02, audited version (cf91ccf) | cal-day01, calendar version (8160992) |
+|---|---|---|
+| Start and end | 05:44:00 to 05:48:40 | 05:50:48 to 08:19:36 |
+| Duration | 4 min 40 s | 2 h 28 min 48 s |
+| Exit code | 0 | 1, because one employer failed |
+| Boards read | 10 of 10 | 54 of 55: 48 whole boards, 6 partial lists |
+| Failures | none | Capital One (79): posting R1001715 repeated on page 90, so the scan was refused as partial. Nothing was stored for it |
+| Jobs stored | 4,037: 4,027 listed, 10 missing once | 21,426 |
+| US jobs in the US sheet | 438 | 14,853, and 3,794 more held for review |
+| New, changed, removed | 8, 1, 0 | none possible, the first run is the baseline |
+| Strict 24h rows | 0 | does not apply |
+| Recent Postings rows | does not apply | 25: 23 of class 2, 2 of class 3 |
+| Shortlist rows | does not apply | 0 |
+| Qualified outside window rows | does not apply | 2 |
+
+The calendar run used `SCOUT_MAX_DETAILS=50`. One more page, a job of employer 46, answered HTTP 202 and was stored without a description.
+
+Qualified outside window:
+
+| Company | Title | Matching level |
+|---|---|---|
+| Choctaw Nation of Oklahoma | Performance Analyst - Reporting and Analytics | Exceptional (100) |
+| Unifi Aviation, LLC | People Analytics & Insights Analyst | Very strong (92) |
+
+### Criteria
+
+| Criterion | Audited, val-day02 | Calendar, cal-day01 |
+|---|---|---|
+| Command succeeded, or Failures explains every failed employer | Pass. Exit 0 | Pass. Exit 1, and the Failures sheet names employer 79 and the reason |
+| Counts match the portal for five employers | Pass. 63: 14 and 14. 30: 56 and 56. 89: 544 and 544. 68: 1,029 and 1,029. 80: 227 stored, 228 live, one job was published at 05:47:29, after its scan | Pass. 63: 14 and 14. 10: 1,253 and 1,253. 88: 122 and 122. 80: 228 stored, 226 live, the two missing jobs now answer 404. 68: 1,028 stored, 1,029 and then 1,031 live, four jobs dated 14 December are not in the scan |
+| One new, one changed and one removed job match the portal | New: pass, 68/2443009, 68/2443660 and 89/R-31066. Changed: pass, 68/2436158 has the new title. Removed: not observable, no job is marked removed | Not observable. First run |
+| No job shown as removed while still open | Not observable. No job is marked removed. The 10 missing jobs are also absent from the complete boards read by cal-day01 | Not observable. First run |
+| Every Strict 24h row has a Greenhouse time inside the 24 hours | Not observable. The sheet is empty. The latest US Greenhouse publication was 11 December, 19:47 | Does not apply |
+| Every Recent Postings row has class 1, 2 or 3 inside the window | Does not apply | Pass. All 25 rows checked in the database. Five checked on the portal: 10/196001, 88/33797, 77/11211, 64/12824 and 81/P177447, all with the stored date. None of the five is class 3 |
+| No job appears twice | Pass. No repeated ID | Pass. No repeated ID and no repeated address |
+| No job without an official number changed its JobScout ID | Does not apply | Not observable within this database, which has one run. Comparison with the development database of the same day: 15,824 such jobs are in both with the same ID, and no address has two IDs |
+| Both daily files have the seven columns and list each job once | Does not apply | Pass. Shortlist has no job, only the message row. The other file has 2 different jobs |
+| No job newly discovered or delivered on two days | Does not apply | Not observable. First run |
+| Mandatory requirements compared by hand | Does not apply | Done for both jobs, no stated minimum is clearly missed. The Choctaw Nation posting asks for advanced Excel and an in-person Excel test |
+
+### Limits
+
+- val-day01 and val-day02 ran on the same date, about five and a half hours apart. They are two runs, not two days. A removal needs a second miss at least a day after the first.
+- Workday answered HTTP 429 to five of the hand checks: 30/DT-20194 and 30/DT-20646-2 after val-day02, two for employer 75 and one for employer 69 after cal-day01. They were not repeated. No Workday count and no class 3 row of the calendar run was checked by hand.
+- The hand checks used the public data interfaces of the portals and three job pages, not a browser.
+- The six partial lists (60, 64, 70, 81, 82, 86) show fewer jobs than the portal states. Their counts were not checked.
+- The Unifi job has no usable date and only "United States" as its location in the file, although its description says Atlanta, Georgia, and 22 October 2026.
+- Employer 79 was not tried again.
+
 ## Matching phase, 14 December 2026
 
 | Check | Result |
