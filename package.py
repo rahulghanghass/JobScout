@@ -3,7 +3,7 @@ from pathlib import Path
 import zipfile,hashlib,os
 os.chdir(Path(__file__).resolve().parent)
 files=[Path(x) for x in """START_HERE.md STATUS.md AI_HANDOFF.md DEPENDENCIES.md README.md
-Install.cmd Setup.ps1 JobScout.cmd jobscout.py package.py Cargo.toml src/main.rs src/boards.rs src/portals.rs
+Install.cmd Setup.ps1 JobScout.cmd jobscout.py package.py Cargo.toml src/main.rs src/boards.rs src/portals.rs src/sitemap.rs
 requirements.txt offline.txt history.py rules.py identity.py fields.py match.py legacy.py browser.py reference.py compare.py
 test_pipeline.py test_scout.py test_rules.py test_identity.py test_fields.py test_match.py
 report.py coverage.py employers.json locations.json title_cases.json matching.json sponsors.json first.json evidence.json

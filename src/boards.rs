@@ -131,6 +131,9 @@ impl<'a, T: Transport> Session<'a, T> {
         );
         Ok(s)
     }
+    pub fn allows(&self, url: &str) -> bool {
+        Url::parse(url).is_ok_and(|u| self.robots.allows(&u))
+    }
     pub async fn fetch(&self, url: &str, body: Option<&Value>) -> Result<Response> {
         let u = Url::parse(url)?;
         ensure!(
@@ -647,7 +650,7 @@ fn icims_detail(html: &str, j: &mut Job) -> Result<()> {
 }
 
 /// shortcut: an edited description is noticed only when its weekly turn comes round.
-fn weekly_turn(id: &str, day: i64) -> bool {
+pub fn weekly_turn(id: &str, day: i64) -> bool {
     id.bytes().map(i64::from).sum::<i64>() % 7 == day % 7
 }
 
@@ -657,7 +660,7 @@ pub struct Saved<'a> {
     pub key: &'a str,
 }
 impl Saved<'_> {
-    async fn load(&self) -> Result<HashMap<String, Job>> {
+    pub async fn load(&self) -> Result<HashMap<String, Job>> {
         let rows: Vec<(String, String)> = sqlx::query_as("SELECT pid,job FROM details WHERE k=?")
             .bind(self.key)
             .fetch_all(self.pool)
@@ -666,7 +669,7 @@ impl Saved<'_> {
         rows.map(|(id, job)| Ok((id, serde_json::from_str(&job)?)))
             .collect()
     }
-    async fn store(&self, j: &Job) -> Result<()> {
+    pub async fn store(&self, j: &Job) -> Result<()> {
         sqlx::query("INSERT OR REPLACE INTO details VALUES(?,?,?)")
             .bind(self.key)
             .bind(j.key())

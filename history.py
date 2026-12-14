@@ -17,7 +17,7 @@ def validate_config(items):
     """employers.json is the one list of employers. Rust also refuses a file that differs from its compiled copy."""
     if [c['i'] for c in items]!=list(range(100)):raise ValueError('Expected the fixed 100 pilot employers in order')
     for c in items:
-        urls=[c[k] for k in ('board','feed','sample') if c[k]]
+        urls=[c[k] for k in ('board','feed','sample','sitemap') if c.get(k)]
         hosts={urlsplit(u).hostname for u in urls if u!=c['feed']}
         if (c['seconds']<3 or c['status'] not in STATUS or any(urlsplit(u).scheme!='https' for u in urls)
                 or c['feed'] and urlsplit(c['feed']).hostname not in ('boards-api.greenhouse.io','api.lever.co')):
@@ -163,7 +163,9 @@ def apply_batch(d,s):
     if stated is not None and abs(stated-len(s['jobs']))*20>stated:raise ValueError('partial list from a full-board employer')
     rows=s['jobs'] if full else [browser_job(s)]
     # Only a portal that states a total of zero has an empty board.
-    if not rows and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
+    # A sitemap also names jobs of other units and pages not read yet. They are kept as links and not as jobs.
+    links=board.get('links',[]) if board else []
+    if not rows and not links and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
     if board and not partial and board.get('declared_total') not in (None,len(rows)):raise ValueError('partial board')
     with d:
         d.execute("BEGIN IMMEDIATE")
@@ -179,6 +181,8 @@ def apply_batch(d,s):
             d.execute("insert into board_scans values(?,?,?,?,?,?,'[]','[]')",(i,stamp,
                 'partial_list' if partial else 'complete_board_count_matched' if board.get('declared_total') is not None else 'complete_board_pages_matched',
                 board.get('declared_total'),board.get('pages'),len(rows)))
+            for url,state in links:
+                d.execute('insert into candidates values(?1,?2,?3,?3,?4) on conflict(i,url) do update set last_seen=?3,event=?4,first_seen=coalesce(first_seen,?3)',(i,url,stamp,state))
         seen=set()
         # Without a page of its own a job keeps the address of its board.
         rows=[dict(x,detail=clean_url(x['detail']) or c['board'] or c['feed']) for x in rows]
@@ -186,11 +190,13 @@ def apply_batch(d,s):
         batch={x['pid'] for x in ids}
         for x,who in zip(rows,ids):
             pid=who['pid']
+            prior=old.get(pid)
+            # A sitemap gives only the address of a job that was read before.
+            if prior and not x['title']:x=dict(x,title=prior['title'])
             if not x['title'] or not x['detail'].startswith('https://'):raise ValueError('posting without a title or a secure address')
             if board and urlsplit(x['detail']).hostname!=urlsplit(c['board']).hostname:
                 raise ValueError('posting outside the configured board')
             seen.add(pid)
-            prior=old.get(pid)
             unread=bool(board and x.get('description') is None)
             if board and prior:
                 x=dict(x,**{k:prior[col] for k,col in KEPT.items() if x.get(k) is None})

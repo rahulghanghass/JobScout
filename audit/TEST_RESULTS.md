@@ -1,5 +1,25 @@
 # Test results
 
+## Sitemap reader, 14 December 2026
+
+| Check | Result |
+|---|---|
+| cargo fmt, cargo clippy with warnings as errors | clean |
+| cargo test --locked | 53 passed, 6 of them new |
+| Python unittest | 100 passed, 1 of them new |
+| JobScout.cmd build, parity with recovery, demo, integrity | passed |
+
+The samples from jobs.ou.edu (robots.txt, sitemap, two job pages), the robots.txt of Boise State and the MaineHealth challenge page are captured. The job numbers in the gap test are made up, because no MaineHealth sitemap could be read.
+
+One live trial, `test01`, employers 1 and 16 in `runs/test`, 14:24:15 to 14:24:26 New York time, exit code 1:
+
+| ID | Jobs | Dates | Result |
+|---:|---:|---:|---|
+| 1 | 0 | 0 | robots.txt and the sitemap were read. The first job page answered HTTP 202, and reading stopped. |
+| 16 | 0 | 0 | Restricted, so not contacted. Its robots.txt had answered HTTP 403 at 14:16. |
+
+Employer 1 was marked "Partial retrieval supported" for the trial and is restricted again since. Before the trial, six of its job pages were read by hand, and a seventh request was refused with HTTP 202. That may have contributed to the refusal. The reader has therefore not yet stored a live job.
+
 ## Correction JS-43, 14 December 2026
 
 Offline only. No portal was contacted.

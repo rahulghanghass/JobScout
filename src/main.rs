@@ -4,6 +4,7 @@
 //! `history.py stdin`.
 mod boards;
 mod portals;
+mod sitemap;
 use anyhow::{bail, ensure, Context, Result};
 use futures::{stream, StreamExt};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
@@ -52,6 +53,12 @@ struct Employer {
     status: String,
     #[serde(default)]
     entities: HashMap<String, String>,
+    /// Read the job pages named here instead of the job search.
+    #[serde(default)]
+    sitemap: String,
+    /// Units whose jobs belong to this employer, on a portal shared with others. Empty means all.
+    #[serde(default)]
+    units: Vec<String>,
 }
 impl Employer {
     /// The shared part of the host name, such as myworkdayjobs.com. Platforms limit
@@ -644,7 +651,11 @@ async fn collect<T: Transport>(
     let data = if boards::supported(e) {
         let saved = Some(boards::Saved { pool, key: &key });
         let budget = boards::detail_budget()?;
-        boards::collect(t, e, gate, policy, known, budget, saved).await?
+        if e.sitemap.is_empty() {
+            boards::collect(t, e, gate, policy, known, budget, saved).await?
+        } else {
+            sitemap::collect(t, e, gate, policy, known, budget, saved).await?
+        }
     } else if e.feed.is_empty() {
         gate.rate.until_ready().await;
         let child = python()
@@ -683,7 +694,11 @@ async fn collect<T: Transport>(
     match commit(pool, &key, &s).await? {
         Outcome::Committed => {
             info!(i = e.i, "committed");
-            Ok(())
+            // The pages read before a refusal are stored. The refusal still counts as a failure.
+            match data["board"]["refused"].as_str() {
+                Some(why) => bail!("{why}"),
+                None => Ok(()),
+            }
         }
         Outcome::Quarantined(why) => bail!("employer {}: snapshot quarantined: {why}", e.i),
     }
@@ -754,6 +769,11 @@ async fn known_postings(history: &std::path::Path) -> Result<HashSet<(i64, Strin
         sqlx::query_as(sqlx::AssertSqlSafe(sql))
             .fetch_all(&pool)
             .await?;
+    let outside: Vec<(i64, String)> =
+        sqlx::query_as("SELECT i,?1||url FROM candidates WHERE event LIKE ?1||'%'")
+            .bind(sitemap::OUTSIDE)
+            .fetch_all(&pool)
+            .await?;
     pool.close().await;
     let keys = rows.into_iter().flat_map(|(i, pid, number, detail)| {
         let url = detail.map(|u| clean_url(&u));
@@ -762,7 +782,7 @@ async fn known_postings(history: &std::path::Path) -> Result<HashSet<(i64, Strin
             .flatten()
             .map(move |k| (i, k))
     });
-    Ok(keys.collect())
+    Ok(keys.chain(outside).collect())
 }
 
 // ---------------------------------------------------------------- entry point
@@ -780,7 +800,7 @@ fn load_config(file: &[u8]) -> Result<Vec<Employer>> {
         cfg.len() == 100
             && cfg.iter().zip(0..).all(|(e, i)| e.i == i && e.seconds >= 3)
             && cfg.iter().all(|e| {
-                let mut urls = [&e.feed, &e.board, &e.sample].into_iter();
+                let mut urls = [&e.feed, &e.board, &e.sample, &e.sitemap].into_iter();
                 let readable = match e.status.as_str() {
                     FULL => !e.feed.is_empty() || boards::supported(e),
                     PARTIAL => !e.sample.is_empty() || boards::supported(e),

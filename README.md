@@ -144,7 +144,7 @@ Only use where browser automation is permitted. Do not use a browser to work aro
 
 ## Full boards
 
-`--boards` reads every posting of the employers marked "Full board supported" in employers.json, and all that the portal shows for those marked "Partial retrieval supported". `src/boards.rs` handles Workday, Oracle and classic iCIMS. `src/portals.rs` handles iCIMS Jibe, Taleo, SAP SuccessFactors, Phenom, PageUp, Avature, BambooHR, Trakstar and the City of Hope site.
+`--boards` reads every posting of the employers marked "Full board supported" in employers.json, and all that the portal shows for those marked "Partial retrieval supported". `src/boards.rs` handles Workday, Oracle and classic iCIMS. `src/portals.rs` handles iCIMS Jibe, Taleo, SAP SuccessFactors, Phenom, PageUp, Avature, BambooHR, Trakstar and the City of Hope site. `src/sitemap.rs` reads a sitemap and its job pages. No employer uses it at present.
 
 * employers.json is the only configuration. The Rust program contains a copy from build time and refuses a file that differs, so a change needs a rebuild.
 * robots.txt is read first. A refusal, a challenge, a disallowed path or a 403 stops that employer. A 429 stops the whole platform for the rest of the run.

@@ -1,5 +1,12 @@
 # Change log
 
+## Sitemap reader, branch `dev/matching`
+
+- **New reader:** `src/sitemap.rs` reads job pages named in a sitemap, as a partial list that never removes jobs. It obeys robots.txt and stops at the first refusal or challenge. Jobs read before that are kept, and the run still reports the failure.
+- **Other campuses:** job pages of other units are stored as out-of-scope links in the `candidates` table, not as jobs.
+- **Gap report:** the log names job numbers missing among the 50 newest of a sitemap.
+- **Settings:** employers.json accepts `sitemap` and `units`. Employers 1, 16, 66, 73 and 85 stay restricted, with new notes.
+
 ## Validation, branch `dev/matching`
 
 - **Paging (JS-43):** a posting repeated on a later page no longer refuses a Workday, Oracle or iCIMS board. A count that is nearly right is read once more and then stored as a partial list.

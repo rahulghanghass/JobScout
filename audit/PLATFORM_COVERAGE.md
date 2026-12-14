@@ -1,6 +1,6 @@
 # Platform coverage
 
-Observed live on 14 December 2026, runs m01, m02 and m03 in `runs/match`. The same data per employer, with date evidence and affiliations, is in `Employer_coverage.xlsx`.
+Observed live on 14 December 2026, runs m01, m02 and m03 in `runs/match`. The same data per employer, with date evidence and affiliations, is in `Employer_coverage.xlsx`. The workbook also holds the later run m04, so a few date and description counts of employers 69 and 88 are higher there.
 
 | Status | Employers |
 |---|---:|
@@ -88,17 +88,31 @@ One known page only: 14 University of New Mexico (Cornerstone), 27 Massachusetts
 
 | ID | Employer | Platform | Reason |
 |---:|---|---|---|
-| 1 | University of Oklahoma Health Sciences Center | PageUp | The portal answers every result page with a browser challenge (HTTP 202). |
-| 16 | MaineHealth | Jobvite | The job search answers with a browser challenge. |
+| 1 | University of Oklahoma Health Sciences Center | PageUp | robots.txt permits the sitemap and the job pages. The search always, and the job pages after a few requests, answer with a browser challenge (HTTP 202). |
+| 16 | MaineHealth | Jobvite | robots.txt and the job search answer with a browser challenge (HTTP 403). |
 | 32 | Currency Exchange International, Corp. | ADP Workforce Now | robots.txt redirects to a sign-in page, so permission cannot be confirmed. |
 | 36 | LS Cable & System U.S.A., Inc. | ADP Workforce Now | robots.txt redirects to a sign-in page, so permission cannot be confirmed. |
-| 66 | Missouri State University | PeopleAdmin | robots.txt disallows automated reading. |
-| 73 | BOISE STATE UNIVERSITY | PageUp | robots.txt disallows the job search. |
+| 66 | Missouri State University | PeopleAdmin | robots.txt disallows every address for programs like ours. |
+| 73 | BOISE STATE UNIVERSITY | PageUp | robots.txt disallows every address for programs like ours, the sitemap included. |
 | 76 | OOCL (USA) INC. | ADP Workforce Now | robots.txt redirects to a sign-in page, so permission cannot be confirmed. |
-| 85 | CBRE | CBRE frontend | robots.txt is answered with a browser challenge. |
+| 85 | CBRE | CBRE frontend | robots.txt is answered with a browser challenge (HTTP 202). |
 | 91 | SOLIZE USA CORPORATION | JobDiva | The portal shows a security check. |
 | 93 | Asta CRS, Inc. | SmartRecruiters | robots.txt disallows the postings feed. The board had no jobs when researched. |
 | 95 | Rootshell Enterprise Technologies, Inc. | SmartRecruiters | robots.txt disallows the postings feed, and its jobs date from 2017 or earlier. |
+
+### Sitemap route, checked on 14 December 2026
+
+`src/sitemap.rs` reads a sitemap and its job pages as a partial list. It is ready and switched off, because no restricted employer could be read this way.
+
+| ID | Employer | robots.txt, read from this computer | Result |
+|---:|---|---|---|
+| 1 | University of Oklahoma Health Sciences Center | Allows the sitemap and the job pages, 5 seconds between requests | Sitemap read: 340 job pages of all campuses. Six job pages were read by hand, then HTTP 202. The trial run got HTTP 202 on its first job page. |
+| 16 | MaineHealth | Cloudflare challenge, HTTP 403 | Permission cannot be confirmed. The sitemap was not requested. |
+| 66 | Missouri State University | `User-agent: *`, `Disallow: /`, no sitemap named | Closed |
+| 73 | BOISE STATE UNIVERSITY | `User-agent: *`, `Disallow: /`, `Crawl-delay: 5`. It names a sitemap, but the rule covers that too | Closed |
+| 85 | CBRE | Browser challenge, HTTP 202 | Closed |
+
+To switch it on for employer 1, set its status to "Partial retrieval supported" in employers.json and rebuild. Employer 16 also needs its sitemap address there, and one real job page to check the labels.
 
 ## Unsupported platform
 

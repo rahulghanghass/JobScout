@@ -31,7 +31,19 @@
     "review": "",
     "seconds": 5,
     "status": "Restricted access",
-    "note": "The portal answers every result page with a browser challenge (HTTP 202)."
+    "note": "robots.txt permits the sitemap and the job pages, and the sitemap can be read. The job pages answer with a browser challenge (HTTP 202) after a few requests, and did so at once in the trial of 14 December 2026. The sitemap reader is ready and switched off.",
+    "sitemap": "https://jobs.ou.edu/sitemap.xml",
+    "units": [
+      "College of Allied Health",
+      "College of Dentistry",
+      "College of Medicine",
+      "College of Nursing",
+      "Fran and Earl Ziegler College of Nursing",
+      "College of Pharmacy",
+      "College of Public Health",
+      "Hudson College of Public Health",
+      "Operations - HC"
+    ]
   },
   {
     "i": 2,
@@ -338,7 +350,7 @@
     "review": "",
     "seconds": 3,
     "status": "Restricted access",
-    "note": "The job search answers with a browser challenge."
+    "note": "robots.txt and the job search answer with a browser challenge (Cloudflare, HTTP 403). The sitemap was therefore not requested. Checked on 14 December 2026."
   },
   {
     "i": 17,
@@ -1264,7 +1276,7 @@
     "review": "",
     "seconds": 3,
     "status": "Restricted access",
-    "note": "robots.txt disallows automated reading."
+    "note": "robots.txt disallows every address for programs like ours and names no sitemap, so there is no sitemap route. Checked on 14 December 2026."
   },
   {
     "i": 67,
@@ -1396,7 +1408,7 @@
     "review": "",
     "seconds": 5,
     "status": "Restricted access",
-    "note": "robots.txt disallows the job search."
+    "note": "robots.txt disallows every address for programs like ours, the sitemap included. Checked on 14 December 2026."
   },
   {
     "i": 74,
@@ -1600,7 +1612,7 @@
     "review": "General interest language",
     "seconds": 3,
     "status": "Restricted access",
-    "note": "robots.txt is answered with a browser challenge."
+    "note": "robots.txt is answered with a browser challenge (HTTP 202), so a sitemap route is closed too. Checked on 14 December 2026."
   },
   {
     "i": 86,

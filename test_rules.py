@@ -1,6 +1,7 @@
 """Calendar window, date evidence, locations, hiring entities, shortlist and database upgrade."""
 import copy, json, os, sqlite3, tempfile, unittest
 from datetime import datetime, timedelta, timezone
+from unittest import mock
 import history
 from history import apply_batch, db, recent_rows, update_shortlist, validate_config, read
 from rules import NY, eastern, geography, hiring, infer, learn, publication, read_date, recent, window
@@ -236,6 +237,28 @@ class Store(unittest.TestCase):
         self.assertEqual(set(self.titles('select status from board_scans')), {'partial_list'})
         with self.assertRaises(ValueError):
             push(15, [0], i=70)
+
+    def test_a_sitemap_keeps_other_units_as_links_and_old_jobs_complete(self):
+        # Employer 1 is restricted today. The test switches its sitemap reader on.
+        self.enterContext(mock.patch.dict(history.cfg[1], status=history.STATUS[1]))
+        url = 'https://jobs.ou.edu/jobs/'
+        stub = dict.fromkeys(('company', 'description', 'location', 'explicit_us', 'requisition', 'department', 'apply'))
+        stub.update(posting_id='', id_source='url', title='', detail=url + 'a', dates=[])
+        page = dict(stub, title='Coordinator', description='<p>Duties</p>', location='Oklahoma City, Oklahoma, US', explicit_us=True,
+            requisition='493832', department='College of Medicine', dates=[['pageup.datePosted', '2026-12-09T21:39:56Z']])
+        def push(day, jobs, *links):
+            apply_batch(self.d, dict(i=1, time=ny(2026, 12, day, 9).isoformat(), jobs=jobs,
+                board=dict(declared_total=340, pages=2, partial=True, refused='HTTP 202', links=links)))
+        push(10, [page], [url + 'b', 'out of scope: Operations - NRM'], [url + 'c', 'not read yet'])
+        push(12, [stub], [url + 'c', 'out of scope: Human Resources'])
+        # Only links, because a whole reading can meet jobs of other units alone.
+        push(14, [], [url + 'd', 'not read yet'])
+        rows = self.d.execute("select pid,title,description,req,department,posted_day,date_class,us,event,status,misses from jobs where i=1").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [('REQ-493832', 'Coordinator', 'Duties', '493832', 'College of Medicine', '2026-12-09', 2, 1, 'existing', 'listed', 0)])
+        self.assertEqual([tuple(r) for r in self.d.execute('select url,event,first_seen<last_seen from candidates order by url')],
+            [(url + 'b', 'out of scope: Operations - NRM', 0), (url + 'c', 'out of scope: Human Resources', 1), (url + 'd', 'not read yet', 0)])
+        with self.assertRaises(ValueError):
+            push(15, [dict(stub, detail=url + 'unknown')])
 
     def test_an_older_database_is_upgraded_in_place(self):
         with tempfile.TemporaryDirectory() as tmp:
