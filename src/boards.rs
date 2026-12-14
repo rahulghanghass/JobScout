@@ -1,6 +1,7 @@
 //! Full-board collection: robots.txt, completeness checks, budgets and the adapters for
 //! Workday, Oracle Recruiting Cloud and classic iCIMS. Other portals are in `portals.rs`.
-//! A scan that cannot prove it is complete is an error.
+//! A scan that cannot prove it is complete is read again, then stored as a partial list when the
+//! count is nearly right, and refused otherwise.
 use super::*;
 use scraper::{ElementRef, Html, Selector};
 
@@ -161,13 +162,20 @@ impl<'a, T: Transport> Session<'a, T> {
 pub struct Listing {
     pub jobs: Vec<Job>,
     seen: HashSet<String>,
+    /// The postings of each page in order. The same page twice means that the portal goes in circles.
+    signatures: HashSet<Vec<String>>,
+    /// Postings shown again on a later page, because the board moved during the scan.
+    pub repeats: u64,
     pub pages: u64,
     pub total: Option<u64>,
     /// The portal shows fewer jobs than it states. Such a list proves no removal.
     pub partial: bool,
 }
+/// Within 5 percent. A larger gap is a failed scan and not a board that moved. history.py checks the same limit.
+fn near(have: u64, want: u64) -> bool {
+    have.abs_diff(want) * 20 <= want
+}
 impl Listing {
-    /// An empty or overlapping page means this is not one clean snapshot of the board.
     pub fn add(&mut self, page: Vec<Job>) -> Result<()> {
         self.pages += 1;
         ensure!(
@@ -176,29 +184,57 @@ impl Listing {
             self.pages,
             self.jobs.len()
         );
+        ensure!(
+            self.signatures.insert(page.iter().map(Job::key).collect()),
+            "partial board: page {} repeated an earlier page",
+            self.pages
+        );
         for j in page {
             let mut key = j.key();
             // Two openings that look the same are two jobs when neither has a number or an address.
             while j.anonymous() && self.seen.contains(&key) {
                 key.push('+');
             }
-            ensure!(
-                self.seen.insert(key),
-                "partial board: posting {} repeated on page {}",
-                j.key(),
-                self.pages
-            );
-            self.jobs.push(j);
+            if self.seen.insert(key) {
+                self.jobs.push(j);
+            } else {
+                self.repeats += 1;
+            }
         }
         Ok(())
     }
-    pub fn finish(self) -> Result<Self> {
-        if let Some(n) = self.total.filter(|_| !self.partial) {
+    /// Add one page of a search that began after `start` jobs, has shown `rows` postings and states `want`.
+    /// False when the search has nothing more to show.
+    fn take(&mut self, page: Vec<Job>, start: usize, rows: usize, want: u64) -> Result<bool> {
+        let before = self.jobs.len();
+        let have = (before - start) as u64;
+        if page.is_empty() && have > 0 && near(have, want) {
+            return Ok(false);
+        }
+        self.add(page)?;
+        let grew = self.jobs.len() > before;
+        Ok(((self.jobs.len() - start) as u64) < want && (grew || (rows as u64) < want))
+    }
+    /// Without a stated total, a repeated posting is the only sign that the board moved.
+    fn complete(&self) -> bool {
+        self.partial
+            || match self.total {
+                Some(n) => n == self.jobs.len() as u64,
+                None => self.repeats == 0,
+            }
+    }
+    fn nearly(&self) -> bool {
+        self.total.is_none_or(|n| near(self.jobs.len() as u64, n))
+    }
+    pub fn finish(mut self) -> Result<Self> {
+        if !self.complete() {
             ensure!(
-                n == self.jobs.len() as u64,
-                "partial board: {} of {n} postings",
-                self.jobs.len()
+                self.nearly(),
+                "partial board: {} of {} postings",
+                self.jobs.len(),
+                self.total.unwrap_or(0)
             );
+            self.partial = true;
         }
         Ok(self)
     }
@@ -226,17 +262,17 @@ fn workday_bases(board: &str) -> Result<(String, String)> {
     ))
 }
 
-/// Read one Workday search to its end. `total` is the number of jobs it must add.
+/// Read one Workday search to its end. `total` is the number of jobs it states.
 async fn workday_search<T: Transport>(
     s: &Session<'_, T>,
     all: &mut Listing,
     facets: Value,
 ) -> Result<Value> {
     let (api, public) = workday_bases(&s.e.board)?;
-    let (start, mut total, mut groups) = (all.jobs.len(), None, Value::Null);
+    let (start, mut rows) = (all.jobs.len(), 0);
+    let (mut total, mut groups) = (None, Value::Null);
     loop {
-        let offset = all.jobs.len() - start;
-        let body = json!({"appliedFacets":facets,"limit":20,"offset":offset,"searchText":""});
+        let body = json!({"appliedFacets":facets,"limit":20,"offset":rows,"searchText":""});
         let v = s.json(&format!("{api}/jobs"), Some(&body)).await?;
         // Only the first page carries the real total; later pages may report 0.
         let want = match total {
@@ -251,12 +287,9 @@ async fn workday_search<T: Transport>(
         if want == WORKDAY_CAP {
             return Ok(json!({"capped":groups}));
         }
-        if want > 0 || start == 0 {
-            all.add(workday_page(&v, &public)?)?;
-        }
-        let have = (all.jobs.len() - start) as u64;
-        ensure!(have <= want, "partial board: {have} of {want} postings");
-        if have == want {
+        let page = workday_page(&v, &public)?;
+        rows += page.len();
+        if want == 0 && start > 0 || !all.take(page, start, rows, want)? {
             return Ok(json!({"total":want}));
         }
     }
@@ -296,7 +329,16 @@ fn workday_groups(facets: &Value) -> Result<(String, Vec<String>, u64)> {
     ))
 }
 
+/// Jobs that open or close during a scan shift the pages. A second reading usually finds the board at rest.
 async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
+    let first = read_board(s).await?;
+    if first.complete() || !first.nearly() {
+        return first.finish();
+    }
+    warn!(i = s.e.i, listed = first.jobs.len(), total = ?first.total, repeats = first.repeats, "count differs, reading again");
+    read_board(s).await?.finish()
+}
+async fn read_board<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
     let mut all = Listing::default();
     match s.e.platform.as_str() {
         "Workday" => {
@@ -318,19 +360,23 @@ async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
         "Oracle Recruiting Cloud" => {
             let (public, site) = oracle_site(&s.e.board)?;
             let origin = format!("https://{}", host(&s.e.board).context("host")?);
+            let mut rows = 0;
             loop {
                 let v = s.json(&format!(
                     "{origin}/hcmRestApi/resources/latest/recruitingCEJobRequisitions?onlyData=true&expand=requisitionList.secondaryLocations&finder=findReqs;siteNumber={site},limit=100,offset={},sortBy=POSTING_DATES_DESC",
-                    all.jobs.len()
+                    rows
                 ), None).await?;
                 let v = &v["items"][0];
                 let total = v["TotalJobsCount"].as_u64().context("TotalJobsCount")?;
+                // The first page states what this scan must find, also when the board changes meanwhile.
+                let total = *all.total.get_or_insert(total);
                 ensure!(
-                    *all.total.get_or_insert(total) == total && total <= MAX_LISTED,
-                    "partial board: total changed or above {MAX_LISTED}"
+                    total <= MAX_LISTED,
+                    "partial board: above {MAX_LISTED} jobs"
                 );
-                all.add(oracle_page(v, &public)?)?;
-                if all.jobs.len() as u64 >= total {
+                let page = oracle_page(v, &public)?;
+                rows += page.len();
+                if !all.take(page, 0, rows, total)? {
                     break;
                 }
             }
@@ -356,7 +402,7 @@ async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
         }
         _ => return portals::list(s).await,
     }
-    all.finish()
+    Ok(all)
 }
 /// iCIMS pages state no job count. The sitemap named in robots.txt gives an independent one.
 async fn icims_total<T: Transport>(s: &Session<'_, T>) -> Result<Option<u64>> {
@@ -801,6 +847,8 @@ pub async fn collect<T: Transport>(
         i = e.i,
         listed = all.jobs.len(),
         pages = all.pages,
+        repeats = all.repeats,
+        partial = all.partial,
         read,
         wanted,
         set_aside,
@@ -916,8 +964,8 @@ mod tests {
                 "is empty",
             ),
             (
-                vec![robots(), workday(0..20, 45), workday(19..39, 0)],
-                "repeated",
+                vec![robots(), workday(0..20, 45), workday(0..20, 0)],
+                "page 2 repeated an earlier page",
             ),
             (vec![robots(), workday(0..20, 2000)], "count cap reached"),
             (vec![robots(), workday(0..0, 0)], "is empty"),
@@ -1023,12 +1071,83 @@ mod tests {
             v["board"],
             json!({"declared_total":2000,"pages":100,"partial":false})
         );
-        // A group that repeats a job of another group is no clean split.
+        // A group that repeats jobs of another group is no clean split: read again, then partial.
+        let mut script = vec![status(404, &[])];
+        for _ in 0..2 {
+            script.push(first());
+            script.extend(pages(0).chain(pages(990)).chain([workday(0..0, 0)]));
+        }
+        let (m, g) = (Mock::new(script), gate(Duration::from_nanos(1)));
+        let v = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
+        let v = v.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 1990);
+        assert_eq!(v["board"]["partial"], true);
+        // A portal that ignores the filter shows the first group again.
         let mut script = vec![status(404, &[]), first()];
-        script.extend(pages(0).chain(pages(990)));
+        script.extend(pages(0).chain(pages(0)));
         let (m, g) = (Mock::new(script), gate(Duration::from_nanos(1)));
         let r = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
-        assert!(msg(r).contains("repeated"));
+        assert!(msg(r).contains("repeated an earlier page"));
+    }
+    /// Pages of 20 postings of employer 79, after robots.txt. Only the first page states the total.
+    async fn capital_one(passes: &[(u64, Vec<u64>)]) -> (Result<Value>, usize) {
+        let mut script = vec![status(404, &[])];
+        for (total, ids) in passes {
+            let mut pages: Vec<&[u64]> = ids.chunks(20).collect();
+            pages.push(&[]);
+            script.extend(pages.iter().enumerate().map(|(n, page)| {
+                let jobs: Vec<Value> = page
+                    .iter()
+                    .map(|id| json!({"title":"T","externalPath":format!("/job/S/T_R{id}")}))
+                    .collect();
+                ok(&json!({"total":if n == 0 { *total } else { 0 },"jobPostings":jobs}))
+            }));
+        }
+        let (m, g) = (Mock::new(script), gate(Duration::from_nanos(1)));
+        let r = collect(&m, &employer(79), &g, FAST, &HashSet::new(), 0, None).await;
+        (r, m.calls.load(Ordering::SeqCst))
+    }
+    #[tokio::test]
+    async fn a_posting_repeated_on_page_90_does_not_refuse_the_board() {
+        // cal-day01, 14 December 2026: R1001715 ended page 89 and came again on page 90.
+        // The numbers before and after it and the total are made up.
+        let (last, end) = (1_001_715, 1_001_746);
+        let from = last + 1 - 89 * 20;
+        let shifted = (from..=last).chain(last..end).collect();
+        let total = end - from;
+        let (r, calls) = capital_one(&[(total, shifted)]).await;
+        let v = r.unwrap();
+        let jobs = v["jobs"].as_array().unwrap();
+        let same = jobs.iter().filter(|j| j["posting_id"] == "R1001715");
+        assert_eq!((jobs.len() as u64, same.count()), (total, 1));
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":total,"pages":91,"partial":false})
+        );
+        assert_eq!(calls, 92, "no second reading when the count is right");
+    }
+    #[tokio::test]
+    async fn a_count_that_differs_is_read_once_more() {
+        // A job closed during the first reading, so another one slipped past. The second is clean.
+        let short = || (100, (0..40).chain(41..100).collect());
+        let (r, _) = capital_one(&[short(), (99, (1..100).collect())]).await;
+        let v = r.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 99);
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":99,"pages":5,"partial":false})
+        );
+        // Still one short: a partial list.
+        let v = capital_one(&[short(), short()]).await.0.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 99);
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":100,"pages":5,"partial":true})
+        );
+        // Far from the stated number: refused, without a second reading.
+        let (r, calls) = capital_one(&[(100, (0..90).collect()), (100, vec![])]).await;
+        assert!(msg(r).contains("is empty after 90 postings"));
+        assert_eq!(calls, 7);
     }
     #[tokio::test]
     async fn an_interrupted_run_keeps_the_descriptions_it_read() {
@@ -1182,6 +1301,18 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with("/sites/CX_1/job/2455"));
+        // A job opens during the scan: the last posting of page 1 moves to page 2 and the total grows.
+        let page = |total: u32, ids: std::ops::Range<u32>| {
+            let items: Vec<Value> = ids.map(|n| item(&n.to_string(), "IN")).collect();
+            ok(&json!({"items":[{"TotalJobsCount":total,"requisitionList":items}]}))
+        };
+        let script = vec![status(404, &[]), page(150, 0..100), page(151, 99..150)];
+        let v = run(8, script, &[]).await.0.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 150);
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":150,"pages":2,"partial":false})
+        );
         // A hostile identifier never reaches a URL. The job is kept without its page.
         let bad =
             ok(&json!({"items":[{"TotalJobsCount":1,"requisitionList":[item("1,x=\"","US")]}]}));
@@ -1254,6 +1385,20 @@ mod tests {
         // The pages agree with each other, but the sitemap knows one more job.
         let short = vec![gone(), sitemap(&[1, 2]), page(1, 1, 1)];
         assert!(msg(run(61, short, &[]).await.0).contains("1 of 2 postings"));
+        // Without a sitemap nothing proves the count, so a repeated posting leaves a partial list.
+        let known = ["1"].map(|p| (61, p.to_owned())).into();
+        let mut twice = vec![gone()];
+        for _ in 0..2 {
+            let two = String::from_utf8(page(2, 2, 1).unwrap().body).unwrap();
+            let two =
+                two.replace("</ul>", "") + &String::from_utf8(page(2, 2, 2).unwrap().body).unwrap();
+            twice.extend([gone(), page(1, 2, 1), html(&two)]);
+        }
+        let (m, g) = (Mock::new(twice), gate(Duration::from_millis(1)));
+        let v = collect(&m, &employer(61), &g, FAST, &known, 0, None).await;
+        let v = v.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 2);
+        assert_eq!(v["board"]["partial"], true);
         let blocked = vec![gone(), gone(), html("<title>Verify you are human</title>")];
         assert!(msg(run(61, blocked, &[]).await.0).contains("marker missing"));
     }

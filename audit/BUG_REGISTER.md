@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-42 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-42 to the matching phase. Each entry names what remains.
+43 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-42 to the matching phase, and JS-43 to the validation. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -48,6 +48,7 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-40 | Medium | Corrected | The relevance filter set aside fitting titles and kept licensed professions. |
 | JS-41 | High | Corrected | A second scan on the same day could drop a job that the day's file had delivered. |
 | JS-42 | Low | Corrected | The second file was named "date not proven" although it also holds jobs with a proven date. |
+| JS-43 | High | Corrected | One posting repeated on a later page refused the whole board. |
 
 ## JS-01 (Critical)
 
@@ -593,3 +594,16 @@ The second file was named "date not proven" although it also holds jobs with a p
 - **Correction:** New name `Qualified_outside_window_DATE.xlsx`. The note on the job title says "No reliable posting date" or "Posted YYYY-MM-DD, before the window".
 - **Status:** Corrected
 - **Regression test:** test_the_note_on_the_title_states_the_date.
+
+## JS-43 (High)
+
+One posting repeated on a later page refused the whole board.
+
+- **Where:** src/boards.rs, history.py
+- **Evidence:** cal-day01, 14 December 2026: "employer 79: board scan: partial board: posting R1001715 repeated on page 90". Nothing of Capital One was stored.
+- **Root cause:** A board that changes during a long scan shifts its pages, and any repeated posting counted as a broken scan. Oracle boards were also refused when their total changed during the scan.
+- **Impact:** A large, busy board could be missing for a whole day.
+- **Correction:** A repeated posting is skipped and the scan goes on. When the count differs from the stated total by up to 5 percent, the board is read once more. If it still differs, it is stored as a partial list, which removes nothing. The same page twice stops the scan. A partial read now also counts as an earlier read, so the next one can still report new jobs.
+- **Status:** Corrected, not yet seen live
+- **Regression test:** a_posting_repeated_on_page_90_does_not_refuse_the_board, a_count_that_differs_is_read_once_more, and test_a_whole_board_with_a_slightly_wrong_count_removes_nothing.
+- **Remaining limit:** The second reading takes as long as the first, several minutes for Capital One. Boards under 20 jobs must match exactly.

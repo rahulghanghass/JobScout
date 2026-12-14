@@ -7,15 +7,26 @@ Two versions run side by side. Each has its own folder and database.
 | | Audited version | Current version |
 |---|---|---|
 | Folder | `C:\Users\rahul\JobScout-validation` (tag `audit-complete-20261213`) | `C:\Users\rahul\JobScout-calendar` (branch `validation/calendar`, no changes there) |
-| Command, day 1 | `.\JobScout.cmd collect --run-id val-day01 --boards` | `.\JobScout.cmd collect --run-id cal-day01 --boards --folder daily --resume C:\path\resume.md` |
+| Command, first day | `.\JobScout.cmd collect --run-id val-day01 --boards` | `.\JobScout.cmd collect --run-id cal-day01 --boards --folder daily --resume C:\path\resume.md` |
 | Employers | 10 whole boards | All employers with a supported board |
 | What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers, partial lists and the personal shortlist |
 
-Day 1 of the audited version ran on 14 December 2026, 12:01 AM to 12:13 AM New York time: 10 of 10 boards, 4,029 jobs, 438 in the US sheet. Continue with `val-day02`. Day 1 of the current version has not run yet. Its folder is frozen at commit 8160992, built, and passed the offline checks.
+**Schedule from 15 December 2026.** Runs start at 7:30 PM New York time every day. The audited version runs first. The calendar version starts when the audited one has ended. Nothing starts by itself.
+
+| Date | 1. Audited version | 2. Calendar version |
+|---|---|---|
+| 14 December | `val-day01` and `val-day02`, done. Both count as one calendar day | First attempt, does not count. Kept in `runs\daily-attempt1` |
+| 15 December | `val-day03` | `cal-day01` |
+| 16 December | `val-day04` | `cal-day02` |
+| 17 December | `val-day05` | `cal-day03` |
+| 18 December | `val-day06` | `cal-day04` |
+| 19 December | none, five calendar days are done | `cal-day05` |
+
+The calendar validation starts again because the code changed: one posting that came twice had refused the Capital One board (JS-43). The folder is frozen at the head of branch `validation/calendar`, with an empty database. The first `cal-day01` is also the first live test of that correction. Look at employer 79 in the Collections and Failures sheets. Scope `partial` there means that the count still differed after a second reading.
 
 In the same PowerShell window, set `$env:SCOUT_MAX_DETAILS = "50"` before the command for the current version. One run then takes about three hours. With the default of 200 descriptions per employer the first runs can take more than six hours, because all Workday employers share one request every five seconds. Keep the same value for all five days.
 
-Use a new run ID each day: `val-day02`, `cal-day02` and so on. Run the two commands one after the other, not at the same time, because both read Workday. The current version refuses to start while another copy of itself reads the portals. The audited version is older and does not know this lock, so nothing stops it: look before you start, and never start `val-dayNN` before `cal-dayNN` has ended, or the other way round. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
+Use a new run ID each day, as in the table. Run the two commands one after the other, not at the same time, because both read Workday. The current version refuses to start while another copy of itself reads the portals. The audited version is older and does not know this lock, so nothing stops it: look before you start, and never start `val-dayNN` before `cal-dayNN` has ended, or the other way round. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
 
 A day passes when:
 

@@ -1,5 +1,19 @@
 # Test results
 
+## Correction JS-43, 14 December 2026
+
+Offline only. No portal was contacted.
+
+| Check | Result |
+|---|---|
+| cargo fmt, cargo clippy with warnings as errors | clean |
+| cargo test --locked | 47 passed, 2 of them new |
+| Python unittest | 99 passed, 1 of them new |
+| JobScout.cmd demo, parity with recovery, integrity | passed |
+| New Rust tests with the old refusal put back | 4 of 47 fail, as intended |
+
+The page 90 test rebuilds the Capital One failure from the log. The log gives the repeated posting and the page. The other numbers and the total in the test are made up.
+
 ## Validation, 14 December 2026
 
 All times are New York time. No code, configuration or setting was changed in any copy. The runs did not overlap.

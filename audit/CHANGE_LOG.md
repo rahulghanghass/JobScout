@@ -1,5 +1,10 @@
 # Change log
 
+## Validation, branch `dev/matching`
+
+- **Paging (JS-43):** a posting repeated on a later page no longer refuses a Workday, Oracle or iCIMS board. A count that is nearly right is read once more and then stored as a partial list.
+- **Calendar validation:** restarted with a new frozen copy and an empty database.
+
 ## Matching phase, branch `dev/matching`
 
 - **Locations:** rules.py learns from the other jobs of a portal, from the job address and from reviewed employer-wide rows. `history.py locate` does this for stored jobs.

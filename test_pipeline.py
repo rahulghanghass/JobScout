@@ -144,6 +144,20 @@ class Boards(unittest.TestCase):
         self.assertEqual(self.d.execute("select count(*) from active_us").fetchone()[0],2)
         self.assertEqual(self.d.execute("select count(*) from runs").fetchone()[0],1)
         self.assertEqual(self.d.execute("select status,declared_total from board_scans").fetchone()[:],('complete_board_count_matched',2))
+    def test_a_whole_board_with_a_slightly_wrong_count_removes_nothing(self):
+        def partial(day,total,*jobs):
+            apply_batch(self.d,dict(i=18,time=f'2026-12-{day:02}T10:00:00Z',jobs=list(jobs),board=dict(declared_total=total,pages=1,partial=True)))
+        jobs=[self.job(str(n)) for n in range(20)]
+        self.push(1,*jobs)
+        partial(2,20,*jobs[1:19],self.job('new'))
+        partial(4,20,*jobs[1:19],self.job('new'))
+        self.assertEqual(self.d.execute("select count(*),sum(misses) from jobs where status='listed'").fetchone()[:],(21,0))
+        self.assertEqual(self.d.execute("select event from events where pid='new'").fetchone()[0],'new')
+        self.assertEqual(self.d.execute("select status from board_scans order by observed desc").fetchone()[0],'partial_list')
+        with self.assertRaises(ValueError):partial(5,20,*jobs[:18])
+        # The next clean read compares with the partial one and may count misses again.
+        self.push(6,*jobs[1:19],self.job('later'))
+        self.assertEqual((self.row('later')['event'],self.row('0')['status'],self.row('0')['misses']),('new','missing',1))
     def test_removal_needs_two_misses_and_a_day(self):
         self.push(1,self.read('a'),self.read('b'))
         self.push(1,self.read('a'),hour=11)

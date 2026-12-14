@@ -158,7 +158,9 @@ def apply_batch(d,s):
     full=bool(c['feed'] or board)
     # A list the portal shows only in part adds jobs but is no evidence that one has gone.
     partial=bool(board and board.get('partial'))
-    if partial and c['status']!=STATUS[1]:raise ValueError('partial list from a full-board employer')
+    # A whole board is stored as partial only when its count is nearly right. boards.rs uses the same 5 percent.
+    stated=board.get('declared_total') if partial and c['status']!=STATUS[1] else None
+    if stated is not None and abs(stated-len(s['jobs']))*20>stated:raise ValueError('partial list from a full-board employer')
     rows=s['jobs'] if full else [browser_job(s)]
     # Only a portal that states a total of zero has an empty board.
     if not rows and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
@@ -170,7 +172,7 @@ def apply_batch(d,s):
         if last and stamp<=last:raise ValueError('out of order')
         # A single-page probe is no baseline for a later whole-board scan.
         scope='partial' if partial else 'board' if full else 'detail'
-        prev=d.execute("select max(observed) from runs where i=? and scope=?",(i,scope)).fetchone()[0]
+        prev=d.execute("select max(observed) from runs where i=? and (scope='detail')=?",(i,scope=='detail')).fetchone()[0]
         old={x['pid']:dict(x) for x in d.execute("select * from jobs where i=?",(i,))}
         tracked={k:v for k,v in old.items() if not full or v['status']!='detail only'}
         if board:

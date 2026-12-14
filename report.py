@@ -62,7 +62,7 @@ tab('Overview','01    |    Daily discovery pilot     /     '+str(len(cfg))+' sel
     ['Measure','Count','How to read this result'],[39,14,94],[
     ['Employers in the pilot',len(cfg),'The fixed list in employers.json. Employer_coverage.xlsx shows the retrieval status of each one.'],
     ['Employers with a whole-board read',len({r['i'] for r in runs if r['scope']=='board'}),'Read successfully at least once. The Collections sheet has the times and the Failures sheet the refusals.'],
-    ['Employers with a partial list',len({r['i'] for r in runs if r['scope']=='partial'}),'The portal states more jobs than it shows. Jobs are added, and none is ever marked as removed.'],
+    ['Employers with a partial list',len({r['i'] for r in runs if r['scope']=='partial'}),'The portal states another number of jobs than it showed. Jobs are added, and none is marked as removed by such a read.'],
     ['US postings',len(us),'US country field, US location text or a verified entry in locations.json. Postings held for review are not included.'],
     ['US requisition or ID groups',len(groups),'Shared requisitions can span multiple roles. Compare titles before treating groups as distinct vacancies.'],
     ['Recent Postings',len(hot),'Published from midnight of the previous day, New York time, to the last scan. Evidence classes 1 to 3 only.'],
@@ -80,7 +80,7 @@ for i,c in cfg.items():
     if not c['status'].startswith(('Full','Partial')):continue
     a=[r for r in allrows if r['i']==i];v=[r for r in us if r['i']==i]
     scope='Feed' if c['feed'] else 'Full board' if any(r['i']==i and r['scope']=='board' for r in runs) else 'Partial list' if any(r['i']==i and r['scope']=='partial' for r in runs) else ('Detail only' if a else 'No read')
-    why=c['review'] or (c['status']+'. Explicit first publication per posting' if i==80 else 'Created time excluded. Posting ID only' if i==63 else 'Whole board read' if scope=='Full board' else c['note'] if scope=='Partial list' else 'Known page only. Discovery unproven')
+    why=c['review'] or (c['status']+'. Explicit first publication per posting' if i==80 else 'Created time excluded. Posting ID only' if i==63 else 'Whole board read' if scope=='Full board' else c['note'] or 'Count differed from the portal' if scope=='Partial list' else 'Known page only. Discovery unproven')
     if not a:why='No stored observations for this employer'
     cand_n=d.execute('select count(*) from candidates where i=?',(i,)).fetchone()[0]
     if i==13 and d.execute('select count(*) from candidates where i=13 and first_seen is null').fetchone()[0]==40:why+=' • 2 pages of 20 links, no overlap'
