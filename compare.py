@@ -56,7 +56,7 @@ def main(live):
             if live:
                 import sqlite3
                 time.sleep(4)
-                for name in ('history.py','legacy.py','rules.py','employers.json','locations.json'):shutil.copy(name,tmp)
+                for name in ('history.py','legacy.py','rules.py','identity.py','employers.json','locations.json'):shutil.copy(name,tmp)
                 cwd=os.getcwd()
                 try:
                     os.chdir(tmp)

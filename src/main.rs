@@ -68,7 +68,12 @@ impl Employer {
 }
 #[derive(Serialize, Deserialize, Debug, Default)]
 struct Job {
+    /// The employer's number for this posting, empty when the source shows none.
+    /// `identity.py` then derives an internal identifier. A job is never dropped for it.
     posting_id: String,
+    /// "url" when the number was read from the job address and not from an identifier field.
+    id_source: Option<String>,
+    department: Option<String>,
     title: String,
     company: Option<String>,
     location: Option<String>,
@@ -86,6 +91,60 @@ struct Job {
     entity: Option<String>,
     /// Raw source dates as (field, value). `rules.py` decides what each one proves.
     dates: Vec<(String, String)>,
+}
+/// The address without tracking parameters, so that one job has one address.
+fn clean_url(url: &str) -> String {
+    let Ok(mut u) = Url::parse(url) else {
+        return url.to_owned();
+    };
+    let tracking = |k: &str| {
+        let k = k.to_lowercase();
+        k.starts_with("utm_")
+            || [
+                "gclid", "fbclid", "msclkid", "src", "source", "ref", "gh_src", "iis", "iisn",
+            ]
+            .contains(&k.as_str())
+    };
+    let kept: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| !tracking(k))
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    u.set_query(None);
+    if !kept.is_empty() {
+        u.query_pairs_mut().extend_pairs(kept);
+    }
+    u.into()
+}
+impl Job {
+    /// Tells the jobs of one scan apart: the number, else the address, else what the list shows.
+    fn key(&self) -> String {
+        if !self.posting_id.is_empty() {
+            return self.posting_id.clone();
+        }
+        if !self.detail.is_empty() {
+            return clean_url(&self.detail);
+        }
+        let shown = [
+            Some(&self.title),
+            self.location.as_ref(),
+            self.department.as_ref(),
+            self.requisition.as_ref(),
+        ];
+        shown
+            .map(|x| x.map_or("", |x| x.trim()))
+            .join("|")
+            .to_lowercase()
+    }
+    /// Nothing but its place in the list separates this job from another one like it.
+    fn anonymous(&self) -> bool {
+        self.posting_id.is_empty() && self.detail.is_empty()
+    }
+}
+/// A number may be a JSON string or a JSON number.
+fn id_of(v: &Value) -> String {
+    let id = opt(v).or_else(|| v.as_u64().map(|n| n.to_string()));
+    id.unwrap_or_default().trim().to_owned()
 }
 fn opt(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
@@ -120,7 +179,8 @@ impl Adapter for Greenhouse {
                     warn!("empty description");
                 }
                 Ok(Job {
-                    posting_id: j["id"].as_u64().context("id")?.to_string(),
+                    posting_id: id_of(&j["id"]),
+                    department: opt(&j["departments"][0]["name"]),
                     title: val(&j["title"]),
                     company: opt(&j["company_name"]),
                     explicit_us: Some(
@@ -164,7 +224,8 @@ impl Adapter for Lever {
                 ]);
                 parts.retain(|s| !s.is_empty());
                 Ok(Job {
-                    posting_id: opt(&j["id"]).context("id")?,
+                    posting_id: id_of(&j["id"]),
+                    department: opt(&j["categories"]["department"]),
                     title: val(&j["text"]),
                     location: opt(&j["categories"]["location"]),
                     explicit_us: Some(val(&j["country"]).eq_ignore_ascii_case("us")),
@@ -676,13 +737,32 @@ async fn known_postings(history: &std::path::Path) -> Result<HashSet<(i64, Strin
         .read_only(true)
         .busy_timeout(Duration::from_secs(30));
     let pool = SqlitePool::connect_with(opts).await?;
-    let rows = sqlx::query_as(
-        "SELECT i,pid FROM jobs WHERE description<>'' AND status IN ('listed','missing')",
+    // Jobs without a number are found again by their address. Older databases lack these columns.
+    let new: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pragma_table_info('jobs') WHERE name='official_id'",
     )
-    .fetch_all(&pool)
+    .fetch_one(&pool)
     .await?;
+    let more = match new {
+        0 => "NULL,NULL",
+        _ => "official_id,CASE WHEN id_source NOT IN ('official posting ID','job URL identifier') THEN detail END",
+    };
+    let sql = format!(
+        "SELECT i,pid,{more} FROM jobs WHERE description<>'' AND status IN ('listed','missing')"
+    );
+    let rows: Vec<(i64, String, Option<String>, Option<String>)> =
+        sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .fetch_all(&pool)
+            .await?;
     pool.close().await;
-    Ok(rows.into_iter().collect())
+    let keys = rows.into_iter().flat_map(|(i, pid, number, detail)| {
+        let url = detail.map(|u| clean_url(&u));
+        [Some(pid), number, url]
+            .into_iter()
+            .flatten()
+            .map(move |k| (i, k))
+    });
+    Ok(keys.collect())
 }
 
 // ---------------------------------------------------------------- entry point
@@ -929,15 +1009,23 @@ pub(crate) mod tests {
     #[test]
     fn wrong_schema_is_rejected() {
         assert!(Greenhouse::parse(&json!({"postings":[]})).is_err());
-        assert!(
-            Greenhouse::parse(&json!({"jobs":[{"id":"12","title":"x"}],"meta":{"total":1}}))
-                .is_err()
-        );
         assert!(Lever::parse(&json!({"jobs":[]})).is_err());
-        assert!(Lever::parse(&json!([{"text":"no id"}])).is_err());
         assert!(normalize(80, "Workday", &json!({}), "t").is_err());
         let empty = normalize(63, "Lever", &json!([]), "2026-12-13T00:00:00Z");
         assert!(format!("{:#}", empty.unwrap_err()).contains("empty feed"));
+    }
+    #[test]
+    fn feed_jobs_without_a_number_are_kept() {
+        let v = json!({"jobs":[{"title":"x","absolute_url":"https://x.invalid/a?utm_source=b&id=7"},
+            {"id":"12","title":"y"}],"meta":{"total":2}});
+        let jobs = Greenhouse::parse(&v).unwrap();
+        assert_eq!(
+            (jobs[0].posting_id.as_str(), jobs[1].posting_id.as_str()),
+            ("", "12")
+        );
+        assert_eq!(jobs[0].key(), "https://x.invalid/a?id=7");
+        let jobs = Lever::parse(&json!([{"text":"no id","categories":{"department":"Ops"}}]));
+        assert_eq!(jobs.unwrap()[0].key(), "no id||ops|");
     }
     #[test]
     fn malformed_dates_pass_through_unpromoted() {

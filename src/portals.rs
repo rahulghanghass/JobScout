@@ -116,7 +116,7 @@ fn html_page(body: &str, board: &str, m: &Markup) -> Result<(Option<u64>, Vec<Jo
             let heading = a.select(&css("h3")).next().unwrap_or(a);
             let title = text(heading);
             // The same job is linked twice, for phones and for wide screens.
-            if title.is_empty() || id == "jobs" || jobs.iter().any(|j| j.posting_id == id) {
+            if title.is_empty() || id == "jobs" || jobs.iter().any(|j| j.detail == u.as_str()) {
                 continue;
             }
             let place = (!m.place.is_empty())
@@ -124,6 +124,7 @@ fn html_page(body: &str, board: &str, m: &Markup) -> Result<(Option<u64>, Vec<Jo
                 .flatten();
             jobs.push(Job {
                 posting_id: id.to_owned(),
+                id_source: Some("url".into()),
                 title,
                 detail: u.to_string(),
                 location: place.filter(|p| !p.is_empty()),
@@ -222,8 +223,7 @@ async fn read_once<T: Transport>(s: &Session<'_, T>, portal: &str) -> Result<Lis
     }
 }
 /// Some portals shuffle jobs between pages, so that one pass repeats some and misses others.
-/// Passes are added up until the number of different jobs equals the stated total. Others list
-/// a few jobs twice: then each pass has as many rows as stated and always the same jobs.
+/// Passes are added up until the number of different jobs equals the stated total.
 pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
     let mut portal = String::new();
     if s.e.platform == "Taleo" {
@@ -238,19 +238,19 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
     }
     let partial = s.e.status == PARTIAL;
     let (mut all, mut seen) = (Listing::default(), HashSet::new());
-    let mut before = HashSet::new();
     for _ in 0..if partial { 1 } else { 4 } {
         let one = read_once(s, &portal).await?;
         (all.total, all.pages) = (all.total.max(one.total), all.pages + one.pages);
-        let ids: HashSet<String> = one.jobs.iter().map(|j| j.posting_id.clone()).collect();
-        if one.total == Some(one.jobs.len() as u64) && ids == before && ids == seen {
-            all.repeated = (one.jobs.len() - ids.len()) as u64;
-            break;
+        let mut pass = HashSet::new();
+        for j in one.jobs {
+            let mut key = j.key();
+            while j.anonymous() && !pass.insert(key.clone()) {
+                key.push('+');
+            }
+            if seen.insert(key) {
+                all.jobs.push(j);
+            }
         }
-        before = ids;
-        let fresh = one.jobs.into_iter();
-        let fresh = fresh.filter(|j| seen.insert(j.posting_id.clone()));
-        all.jobs.extend(fresh);
         if all.total.is_none_or(|n| all.jobs.len() as u64 >= n) {
             break;
         }
@@ -261,19 +261,13 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
 fn items<'a>(v: &'a Value, what: &'static str) -> Result<&'a Vec<Value>> {
     v.as_array().context(what)
 }
-/// Identifiers go into URLs, so anything but plain characters is refused.
-fn plain_id(v: &Value) -> Result<String> {
-    let id = v
-        .as_str()
-        .map(str::to_owned)
-        .or_else(|| v.as_u64().map(|n| n.to_string()))
-        .context("job identifier")?;
+/// The page of a job, or nothing when it has no identifier that can safely go into an address.
+pub fn address(id: &str, url: impl Fn(&str) -> String) -> String {
     let fine = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-    ensure!(
-        !id.is_empty() && id.chars().all(fine),
-        "unexpected job identifier"
-    );
-    Ok(id)
+    if id.is_empty() || id.contains("..") || !id.chars().all(fine) {
+        return String::new();
+    }
+    url(id)
 }
 fn join(parts: impl IntoIterator<Item = Value>) -> Option<String> {
     let parts: Vec<String> = parts.into_iter().map(|v| val(&v)).collect();
@@ -291,7 +285,7 @@ fn date(field: &str, v: &Value) -> Vec<(String, String)> {
 fn jibe_page(v: &Value, board: &str) -> Result<Vec<Job>> {
     let page = items(&v["jobs"], "jobs")?.iter().map(|j| {
         let j = &j["data"];
-        let id = plain_id(&j["slug"])?;
+        let id = id_of(&j["slug"]);
         let mut description = val(&j["description"]);
         for (name, key) in [
             ("Responsibilities", "responsibilities"),
@@ -308,7 +302,7 @@ fn jibe_page(v: &Value, board: &str) -> Result<Vec<Job>> {
             explicit_us: opt(&j["country_code"]).map(|c| c == "US"),
             requisition: opt(&j["req_id"]),
             description: Some(description),
-            detail: format!("{board}/{id}?lang=en-us"),
+            detail: address(&id, |id| format!("{board}/{id}?lang=en-us")),
             apply: opt(&j["apply_url"]),
             employment_type: opt(&j["employment_type"]),
             entity: opt(&j["hiring_organization"]),
@@ -325,7 +319,7 @@ fn taleo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
     let page = items(&v["requisitionList"], "requisitionList")?
         .iter()
         .map(|j| {
-            let id = plain_id(&j["contestNo"])?;
+            let id = id_of(&j["contestNo"]);
             let column = items(&j["column"], "column")?;
             let posted = column.iter().skip(1).find(|c| {
                 let c = c.as_str().unwrap_or("");
@@ -338,8 +332,8 @@ fn taleo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
             Ok(Job {
                 title: val(column.first().context("title")?),
                 location: place.map(|p| p.join("; ")),
-                requisition: Some(id.clone()),
-                detail: format!("{base}jobdetail.ftl?job={id}&lang=en"),
+                requisition: Some(id.clone()).filter(|id| !id.is_empty()),
+                detail: address(&id, |id| format!("{base}jobdetail.ftl?job={id}&lang=en")),
                 dates: posted.map_or(vec![], |d| date("taleo.PostingDate", d)),
                 posting_id: id,
                 ..Job::default()
@@ -349,10 +343,11 @@ fn taleo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
 }
 fn bamboo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
     let page = items(v, "result")?.iter().map(|j| {
-        let id = plain_id(&j["id"])?;
+        let id = id_of(&j["id"]);
         Ok(Job {
             title: val(&j["jobOpeningName"]),
-            detail: format!("{board}/{id}"),
+            detail: address(&id, |id| format!("{board}/{id}")),
+            department: opt(&j["departmentLabel"]),
             employment_type: opt(&j["employmentStatusLabel"]),
             posting_id: id,
             ..Job::default()
@@ -365,7 +360,7 @@ fn phenom_page(v: &Value, board: &str) -> Result<Vec<Job>> {
         .strip_suffix("search-results")
         .context("Phenom board")?;
     let page = items(v, "jobs")?.iter().map(|j| {
-        let id = plain_id(&j["jobId"])?;
+        let id = id_of(&j["jobId"]);
         let places = j["multi_location"].as_array().into_iter().flatten();
         let places: Vec<String> = places.map(val).collect();
         Ok(Job {
@@ -377,7 +372,8 @@ fn phenom_page(v: &Value, board: &str) -> Result<Vec<Job>> {
             }),
             explicit_us: opt(&j["country"]).map(|c| c == "United States"),
             requisition: opt(&j["reqId"]),
-            detail: format!("{base}job/{id}"),
+            detail: address(&id, |id| format!("{base}job/{id}")),
+            department: opt(&j["department"]),
             employment_type: opt(&j["type"]),
             dates: date("phenom.postedDate", &j["postedDate"]),
             posting_id: id,
@@ -664,7 +660,16 @@ mod tests {
         let none = read(71, vec![ok(&json!({"totalCount":0,"jobs":[]}))]).await;
         assert!(none.unwrap().is_empty());
         assert!(error(read(22, vec![page(vec![])]).await).contains("is empty"));
-        assert!(error(read(22, vec![page(vec![job("../x", "US")])]).await).contains("identifier"));
+        // An unsafe or missing number gives no address to visit, and the job is kept.
+        let odd = read(22, vec![page(vec![job("../x", "US"), job("", "US")])]).await;
+        let odd = odd.unwrap();
+        assert_eq!(
+            (&odd[0]["detail"], &odd[1]["posting_id"]),
+            (&json!(""), &json!(""))
+        );
+        // Two equal openings without any number are two jobs.
+        let twins = read(22, vec![page(vec![job("", "US"), job("", "US")])]).await;
+        assert_eq!(twins.unwrap().len(), 2);
     }
     #[tokio::test]
     async fn taleo_columns_and_encoded_description() {
@@ -710,7 +715,7 @@ mod tests {
         let v = v.unwrap();
         assert_eq!(
             v["board"],
-            json!({"declared_total":3,"pages":3,"partial":true,"repeated":0})
+            json!({"declared_total":3,"pages":3,"partial":true})
         );
         assert_eq!(v["jobs"].as_array().unwrap().len(), 2);
         // The same answers are an error for an employer whose whole board is expected.
@@ -759,9 +764,9 @@ mod tests {
         // A portal that shuffles its pages needs a second pass. One that never shows a job is partial.
         let shuffled = vec![page(1), page(1), page(2), page(2), detail(), detail()];
         assert_eq!(read(4, shuffled).await.unwrap().len(), 2);
-        // Twice the same rows: the portal lists job 1 twice and hides nothing.
-        let double = vec![page(1), page(1), page(1), page(1), detail()];
-        assert_eq!(read(4, double).await.unwrap().len(), 1);
+        // The same rows every time still hide the second job.
+        let stuck = (0..8).map(|_| page(1)).collect();
+        assert!(error(read(4, stuck).await).contains("partial board: 1 of 2"));
     }
     #[tokio::test]
     async fn html_boards_with_structured_details() {

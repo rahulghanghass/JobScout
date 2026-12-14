@@ -165,8 +165,6 @@ pub struct Listing {
     pub total: Option<u64>,
     /// The portal shows fewer jobs than it states. Such a list proves no removal.
     pub partial: bool,
-    /// Rows that repeat another row of the same list.
-    pub repeated: u64,
 }
 impl Listing {
     /// An empty or overlapping page means this is not one clean snapshot of the board.
@@ -179,10 +177,15 @@ impl Listing {
             self.jobs.len()
         );
         for j in page {
+            let mut key = j.key();
+            // Two openings that look the same are two jobs when neither has a number or an address.
+            while j.anonymous() && self.seen.contains(&key) {
+                key.push('+');
+            }
             ensure!(
-                self.seen.insert(j.posting_id.clone()),
+                self.seen.insert(key),
                 "partial board: posting {} repeated on page {}",
-                j.posting_id,
+                j.key(),
                 self.pages
             );
             self.jobs.push(j);
@@ -192,7 +195,7 @@ impl Listing {
     pub fn finish(self) -> Result<Self> {
         if let Some(n) = self.total.filter(|_| !self.partial) {
             ensure!(
-                n == self.jobs.len() as u64 + self.repeated,
+                n == self.jobs.len() as u64,
                 "partial board: {} of {n} postings",
                 self.jobs.len()
             );
@@ -372,18 +375,35 @@ async fn icims_total<T: Transport>(s: &Session<'_, T>) -> Result<Option<u64>> {
         .collect();
     Ok(Some(ids.len() as u64))
 }
+/// The requisition number after the title stays fixed when the title is edited.
+/// A few jobs have none and end in "_-1". The address identifies those.
+fn workday_id(path: &str) -> &str {
+    let id = path.rsplit(['_', '/']).next().unwrap_or("");
+    if id.starts_with('-') {
+        return "";
+    }
+    id
+}
 fn workday_page(v: &Value, public: &str) -> Result<Vec<Job>> {
     let items = v["jobPostings"].as_array().context("jobPostings")?;
     items
         .iter()
         .map(|j| {
-            let path = j["externalPath"].as_str().context("externalPath")?;
-            ensure!(path.starts_with("/job/"), "unexpected Workday path");
+            // A posting without a page of its own is still a posting.
+            let path = j["externalPath"].as_str().unwrap_or("");
+            ensure!(
+                path.is_empty() || path.starts_with("/job/"),
+                "unexpected Workday path"
+            );
             Ok(Job {
-                // The suffix stays fixed when a title edit changes the rest of the path.
-                posting_id: path.rsplit(['_', '/']).next().unwrap_or("").to_owned(),
+                posting_id: workday_id(path).to_owned(),
+                id_source: Some("url".into()),
                 title: val(&j["title"]),
-                detail: format!("{public}{path}"),
+                detail: if path.is_empty() {
+                    String::new()
+                } else {
+                    format!("{public}{path}")
+                },
                 // "3 Locations" names no place; the description page lists them.
                 location: opt(&j["locationsText"]).filter(|l| !l.ends_with(" Locations")),
                 dates: pair("workday.postedOn", &j["postedOn"]),
@@ -405,19 +425,15 @@ fn oracle_page(v: &Value, public: &str) -> Result<Vec<Job>> {
     items
         .iter()
         .map(|j| {
-            let id = j["Id"].as_str().context("Id")?;
-            ensure!(
-                id.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)),
-                "unexpected Oracle Id"
-            );
+            let id = id_of(&j["Id"]);
             Ok(Job {
-                posting_id: id.to_owned(),
+                detail: portals::address(&id, |id| format!("{public}/job/{id}")),
+                posting_id: id.clone(),
                 title: val(&j["Title"]),
                 location: opt(&j["PrimaryLocation"]),
                 explicit_us: Some(oracle_us(j)),
-                requisition: Some(id.to_owned()),
-                detail: format!("{public}/job/{id}"),
+                requisition: Some(id).filter(|id| !id.is_empty()),
+                department: opt(&j["Department"]),
                 work_arrangement: opt(&j["WorkplaceType"]),
                 dates: pair("oracle.PostedDate", &j["PostedDate"]),
                 ..Job::default()
@@ -453,13 +469,15 @@ fn icims_page(html: &str, board: &str) -> Result<(u64, u64, Vec<Job>)> {
         let mut u = base.join(a.value().attr("href").unwrap_or(""))?;
         u.set_query(None);
         let seg: Vec<&str> = u.path().split('/').collect();
-        let ["", "jobs", id, _, "job"] = seg[..] else {
-            bail!("unexpected iCIMS job link {u}")
+        let id = match seg[..] {
+            ["", "jobs", id, _, "job"] => id,
+            _ => "",
         };
         ensure!(u.host_str() == base.host_str(), "off-board iCIMS link {u}");
         let h3 = a.select(&css("h3")).next().context("iCIMS title")?;
         jobs.push(Job {
             posting_id: id.to_owned(),
+            id_source: Some("url".into()),
             title: text(h3),
             detail: u.to_string(),
             ..Job::default()
@@ -592,7 +610,7 @@ impl Saved<'_> {
     async fn store(&self, j: &Job) -> Result<()> {
         sqlx::query("INSERT OR REPLACE INTO details VALUES(?,?,?)")
             .bind(self.key)
-            .bind(&j.posting_id)
+            .bind(j.key())
             .bind(serde_json::to_string(j)?)
             .execute(self.pool)
             .await?;
@@ -633,13 +651,13 @@ pub async fn collect<T: Transport>(
         .await
         .with_context(|| format!("employer {}: board scan", e.i))?;
     let day = chrono::Utc::now().timestamp() / 86_400;
-    let stored = |j: &Job| known.contains(&(e.i, j.posting_id.clone()));
+    let stored = |j: &Job| known.contains(&(e.i, j.key()));
     let mut earlier = match &saved {
         Some(s) => s.load().await?,
         None => HashMap::new(),
     };
     for j in &mut all.jobs {
-        if let Some(done) = earlier.remove(&j.posting_id) {
+        if let Some(done) = earlier.remove(&j.key()) {
             *j = done;
         } else if stored(j) && e.platform == "Workday" {
             // The list names one place only. Keep the full set stored with the description.
@@ -649,7 +667,9 @@ pub async fn collect<T: Transport>(
     let mut todo: Vec<&mut Job> = all
         .jobs
         .iter_mut()
-        .filter(|j| j.description.is_none() && (!stored(j) || weekly_turn(&j.posting_id, day)))
+        // A job without its own page has only what the list shows.
+        .filter(|j| j.description.is_none() && !j.detail.is_empty())
+        .filter(|j| !stored(j) || weekly_turn(&j.key(), day))
         .collect();
     todo.sort_by_key(|j| (stored(j), !labelled_recent(j)));
     // A held board is released per hiring entity. Without known entities its descriptions are no use.
@@ -666,7 +686,7 @@ pub async fn collect<T: Transport>(
                 }
             }
             Err(x) => {
-                warn!(i = e.i, id = j.posting_id, error = %format!("{x:#}"), "no description");
+                warn!(i = e.i, id = j.key(), error = %format!("{x:#}"), "no description");
                 // Closed mid-scan or unreadable: skip it. A refusal may be a limit: stop asking.
                 if x.downcast_ref::<Refused>()
                     .is_some_and(|r| ![404, 410].contains(&r.status))
@@ -686,7 +706,7 @@ pub async fn collect<T: Transport>(
     );
     Ok(
         json!({"i":e.i,"time":chrono::Utc::now().to_rfc3339(),"jobs":all.jobs,
-        "board":{"declared_total":all.total,"pages":all.pages,"partial":all.partial,"repeated":all.repeated}}),
+        "board":{"declared_total":all.total,"pages":all.pages,"partial":all.partial}}),
     )
 }
 
@@ -773,7 +793,7 @@ mod tests {
         assert_eq!(v["jobs"].as_array().unwrap().len(), 45);
         assert_eq!(
             v["board"],
-            json!({"declared_total":45,"pages":3,"partial":false,"repeated":0})
+            json!({"declared_total":45,"pages":3,"partial":false})
         );
         assert_eq!(calls, 4 + unread);
         let j = &v["jobs"][44];
@@ -815,6 +835,45 @@ mod tests {
             let m = msg(r);
             assert!(m.contains(want) && m.contains("employer 18"), "{m}");
         }
+    }
+    #[test]
+    fn workday_identifiers() {
+        assert_eq!(workday_id("/job/Campus/Dean-of-Arts_JR100-1"), "JR100-1");
+        assert_eq!(workday_id("/job/Tampa/Nurse_-1"), "");
+        assert_eq!(workday_id("/job/Tampa/Nurse"), "Nurse");
+    }
+    #[tokio::test]
+    async fn workday_jobs_without_a_number_do_not_fail_the_board() {
+        let page = || {
+            ok(&json!({"total":4,"jobPostings":[
+                {"title":"Nurse","externalPath":"/job/Tampa/Nurse_-1"},
+                {"title":"Nurse","externalPath":"/job/Ocala/Nurse_-1"},
+                {"title":"Cook","locationsText":"Tampa"},
+                {"title":"Cook","locationsText":"Tampa"}]}))
+        };
+        let script = vec![
+            status(404, &[]),
+            page(),
+            workday_body("a"),
+            workday_body("b"),
+        ];
+        let (r, calls) = run(18, script, &[]).await;
+        let r = r.unwrap();
+        let jobs = r["jobs"].as_array().unwrap();
+        assert_eq!((jobs.len(), calls), (4, 4));
+        assert!(jobs.iter().all(|j| j["posting_id"] == ""));
+        // A stored description is found again by the address. Both jobs may be due for their weekly read.
+        let base = "https://williammary.wd12.myworkdayjobs.com";
+        let known: Vec<String> = jobs[..2]
+            .iter()
+            .map(|j| j["detail"].as_str().unwrap().to_owned())
+            .collect();
+        assert!(known.iter().all(|u| u.starts_with(base)));
+        let known: HashSet<(i64, String)> = known.into_iter().map(|u| (18, u)).collect();
+        let m = Mock::new(vec![status(404, &[]), page()]);
+        let g = gate(Duration::from_millis(1));
+        let v = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
+        assert!(v.unwrap()["jobs"][0]["location"].is_null());
     }
     #[tokio::test]
     async fn a_capped_workday_board_is_read_group_by_group() {
@@ -860,7 +919,7 @@ mod tests {
         assert_eq!(v["jobs"].as_array().unwrap().len(), 2000);
         assert_eq!(
             v["board"],
-            json!({"declared_total":2000,"pages":100,"partial":false,"repeated":0})
+            json!({"declared_total":2000,"pages":100,"partial":false})
         );
         // A group that repeats a job of another group is no clean split.
         let mut script = vec![status(404, &[]), first()];
@@ -959,10 +1018,11 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with("/sites/CX_1/job/2455"));
-        // A hostile identifier never reaches a URL.
+        // A hostile identifier never reaches a URL. The job is kept without its page.
         let bad =
             ok(&json!({"items":[{"TotalJobsCount":1,"requisitionList":[item("1,x=\"","US")]}]}));
-        assert!(msg(run(8, vec![status(404, &[]), bad], &[]).await.0).contains("Oracle Id"));
+        let (r, calls) = run(8, vec![status(404, &[]), bad], &[]).await;
+        assert_eq!((&r.unwrap()["jobs"][0]["detail"], calls), (&json!(""), 2));
         // Group boards under review are listed without reading descriptions.
         let list = ok(&json!({"items":[{"TotalJobsCount":1,"requisitionList":[item("9","US")]}]}));
         assert_eq!(run(68, vec![status(404, &[]), list], &[]).await.1, 2);

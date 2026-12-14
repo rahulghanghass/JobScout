@@ -5,6 +5,7 @@ from datetime import datetime,timezone,timedelta,date
 from itertools import islice
 from html.parser import HTMLParser
 from legacy import feed,clock
+from identity import clean_url,identify
 from rules import eastern,geography,hiring,publication,recent,CLASSES
 from urllib.parse import urlsplit
 
@@ -31,7 +32,7 @@ for x in read('locations.json'):
     places.setdefault(x['i'],[]).append(x)
 # Columns added after the first release, in the order they are appended to older databases.
 ADDED=('employment','arrangement','entity','relation','geo','geo_evidence','dates','date_class INTEGER','posted_day',
-    'posted_clock','date_basis','confidence','date_note')
+    'posted_clock','date_basis','confidence','date_note','official_id','id_source','id_confidence','department')
 def now():
     return datetime.now(timezone.utc).isoformat()
 def db(path=None):
@@ -131,7 +132,7 @@ def original(s,end):
     return None
 
 # Field sent by the board scan, column that keeps it when the scan did not read it.
-KEPT=dict(location='location',explicit_us='us',requisition='req',apply='apply',date_label='date_label',
+KEPT=dict(location='location',explicit_us='us',requisition='req',apply='apply',date_label='date_label',department='department',
     employment_type='employment',work_arrangement='arrangement',entity='entity')
 
 def apply_batch(d,s):
@@ -148,7 +149,7 @@ def apply_batch(d,s):
     rows=s['jobs'] if full else [browser_job(s)]
     # Only a portal that states a total of zero has an empty board.
     if not rows and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
-    if board and not partial and board.get('declared_total') not in (None,len(rows)+board.get('repeated',0)):raise ValueError('partial board')
+    if board and not partial and board.get('declared_total') not in (None,len(rows)):raise ValueError('partial board')
     with d:
         d.execute("BEGIN IMMEDIATE")
         if d.execute("select 1 from runs where i=? and observed=?",(i,stamp)).fetchone():return
@@ -164,11 +165,13 @@ def apply_batch(d,s):
                 'partial_list' if partial else 'complete_board_count_matched' if board.get('declared_total') is not None else 'complete_board_pages_matched',
                 board.get('declared_total'),board.get('pages'),len(rows)))
         seen=set()
-        batch={x['posting_id'] for x in rows}
-        for x in rows:
-            pid=x['posting_id']
-            if not pid or pid=='None' or pid in seen or not x['title'] or not (x['detail'] or '').startswith('https://'):
-                raise ValueError('invalid or duplicate posting')
+        # Without a page of its own a job keeps the address of its board.
+        rows=[dict(x,detail=clean_url(x['detail']) or c['board'] or c['feed']) for x in rows]
+        ids=identify(c,rows,old)
+        batch={x['pid'] for x in ids}
+        for x,who in zip(rows,ids):
+            pid=who['pid']
+            if not x['title'] or not x['detail'].startswith('https://'):raise ValueError('posting without a title or a secure address')
             if board and urlsplit(x['detail']).hostname!=urlsplit(c['board']).hostname:
                 raise ValueError('posting outside the configured board')
             seen.add(pid)
@@ -213,7 +216,8 @@ def apply_batch(d,s):
             elif prior['status']=='removed':event='potential repost'
             elif prior['digest']!=digest:
                 # Reading a description for the first time completes the record. The job did not change.
-                completed=board and not prior['description'] and prior['title']==x['title']
+                # The same holds when only an official number was added.
+                completed=(board and not prior['description'] or who['linked']) and prior['title']==x['title']
                 event='existing' if completed else 'modified'
             else:event='existing'
             if event=='potential repost' and orig:review='Recheck publication after return'
@@ -231,7 +235,8 @@ def apply_batch(d,s):
             if merged!=dates and 'contradictory' in p['date_note']:merged,p=dates,published(dates)
             record=fields+[prior['first_seen'] if prior else stamp,stamp,status,event,classify(orig,event),review,digest,0,
                 x.get('employment_type'),x.get('work_arrangement'),entity,relation,geo,geo_evidence,json.dumps(merged),
-                p['date_class'],p['posted_day'],p['posted_clock'],p['basis'],p['confidence'],p['date_note']]
+                p['date_class'],p['posted_day'],p['posted_clock'],p['basis'],p['confidence'],p['date_note'],
+                who['official_id'] or (prior['official_id'] if prior else None),who['id_source'],who['id_confidence'],x.get('department')]
             d.execute('insert or replace into jobs values ('+','.join('?'*len(record))+')',record)
             # The jobs row holds the current content, so the log keeps only what an event replaced.
             was=json.dumps(dict(previous=list(islice(prior.values(),len(fields))))) if prior and event not in ('existing','baseline') else None
@@ -264,6 +269,8 @@ def update_shortlist(d,end):
     """Record each recent job once, so that the next day's overlapping window does not list it again."""
     with d:
         for r in list(recent_rows(d,end)):
+            # The group changes when a requisition ID turns up later. The internal ID does not.
+            if d.execute('select 1 from shortlist where i=? and pid=? and title=?',(r['i'],r['pid'],r['title'])).fetchone():continue
             d.execute('insert or ignore into shortlist values(?,?,?,?,?)',(r['i'],r['group_id'],r['title'],r['pid'],end.isoformat()))
 
 def replay(d):

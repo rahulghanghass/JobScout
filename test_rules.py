@@ -173,14 +173,6 @@ class Store(unittest.TestCase):
         self.assertFalse(recent(r, ny(2026, 12, 12, 10)))
         self.assertNotIn('2026-12-12', r['dates'])
 
-    def test_rows_the_portal_repeats_count_towards_its_total(self):
-        a = dict(self.job, detail='https://' + history.urlsplit(history.cfg[9]['board']).hostname + '/1')
-        push = lambda **board: apply_batch(self.d, dict(i=9, time=NOW.isoformat(), jobs=[a], board=dict(declared_total=3, pages=1, **board)))
-        with self.assertRaises(ValueError):
-            push(repeated=1)
-        push(repeated=2)
-        self.assertEqual(self.titles('select key_count from board_scans'), [1])
-
     def test_an_empty_board_needs_a_stated_total_of_zero(self):
         self.scan(ny(2026, 12, 12, 9))
         self.assertEqual(self.titles('select declared_total from board_scans'), [0])

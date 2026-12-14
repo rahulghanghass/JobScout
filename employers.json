@@ -30,8 +30,8 @@
     "identifier": "",
     "review": "",
     "seconds": 5,
-    "status": "Full board supported",
-    "note": "University-wide staff board, not only the Health Sciences Center."
+    "status": "Restricted access",
+    "note": "The portal answers every result page with a browser challenge (HTTP 202)."
   },
   {
     "i": 2,
@@ -97,7 +97,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "Workday shows 2,000 jobs at most here, so the board is read by job family."
   },
@@ -233,7 +233,7 @@
     "location": "Charlton MA",
     "identifier": "R0032282",
     "review": "Group attribution unresolved",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "",
     "entities": {
@@ -334,7 +334,7 @@
     "location": "Posting Location William Mary",
     "identifier": "JR102261",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -419,7 +419,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -504,7 +504,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -538,7 +538,7 @@
     "location": "Charlotte NC US",
     "identifier": "DT-21068",
     "review": "Group attribution unresolved",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "",
     "entities": {
@@ -704,7 +704,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -721,7 +721,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -806,7 +806,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -825,7 +825,7 @@
     "review": "",
     "seconds": 5,
     "status": "Full board supported",
-    "note": ""
+    "note": "The portal starts to send a browser challenge after a few requests, so descriptions arrive slowly."
   },
   {
     "i": 47,
@@ -840,7 +840,7 @@
     "location": "",
     "identifier": "",
     "review": "Confirm the Intermountain company",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "Intermountain Health board shared by several companies."
   },
@@ -891,7 +891,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -925,7 +925,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "Workday board found on 13 December 2026. The research workbook lists an older Jobvite address."
   },
@@ -976,7 +976,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1044,7 +1044,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "Staff board only. Faculty and Qatar jobs are on separate boards."
   },
@@ -1095,7 +1095,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1130,8 +1130,8 @@
     "identifier": "",
     "review": "",
     "seconds": 5,
-    "status": "Full board supported",
-    "note": ""
+    "status": "Partial retrieval supported",
+    "note": "On 13 December 2026 the portal stated 531 jobs, showed 530 and repeated one of them."
   },
   {
     "i": 65,
@@ -1146,7 +1146,7 @@
     "location": "",
     "identifier": "",
     "review": "Confirm Bankcard or Bank",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "Board shared by PREMIER Bankcard and First PREMIER Bank.",
     "entities": {
@@ -1228,7 +1228,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1246,8 +1246,8 @@
     "identifier": "",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": ""
+    "status": "Partial retrieval supported",
+    "note": "On 13 December 2026 the portal stated 521 jobs, showed 491 and then started again from the first page."
   },
   {
     "i": 71,
@@ -1330,7 +1330,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1398,7 +1398,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1466,7 +1466,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1483,7 +1483,7 @@
     "location": "",
     "identifier": "",
     "review": "",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": ""
   },
@@ -1568,7 +1568,7 @@
     "location": "PAO H 3100",
     "identifier": "R-32254",
     "review": "US location unresolved",
-    "seconds": 3,
+    "seconds": 5,
     "status": "Full board supported",
     "note": "",
     "entities": {

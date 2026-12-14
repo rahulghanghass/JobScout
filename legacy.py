@@ -44,7 +44,7 @@ def feed(platform,obj,end):
             place=loc.get('fullLocation') or loc.get('city')
             title,company,req,url,apply,first=j.get('name'),j.get('company',{}).get('name'),None,j.get('postingUrl') or j.get('ref'),j.get('applyUrl'),None
             desc='\n'.join(v.get('text') or '' for v in j.get('jobAd',{}).get('sections',{}).values() if isinstance(v,dict))
-        result.append(dict(posting_id=str(j['id']),title=title,company=company,location=place,explicit_us=us,
+        result.append(dict(posting_id=str(j.get('id') or ''),title=title,company=company,location=place,explicit_us=us,
             requisition=req,description=desc,detail=url,apply=apply,first_published=first,updated=j.get('updated_at'),
             created=j.get('createdAt'),released=j.get('releasedDate'),reference=j.get('refNumber'),
             active_flag=j.get('active'),within_24h=recent(first,end)))

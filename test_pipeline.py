@@ -206,4 +206,27 @@ class Reports(unittest.TestCase):
             self.assertEqual(r.returncode,0,r.stderr)
             with zipfile.ZipFile(env['SCOUT_REPORT']) as z:
                 text=z.read('xl/sharedStrings.xml').decode()
-            for want in ('HTTP 429 blocked','2026-12-13 04:30 EST','Review board identity','start yyy'):self.assertIn(want,text)
+                sheets=z.read('xl/workbook.xml').decode()
+            for want in ('HTTP 429 blocked','2026-12-13 04:30 EST','Review board identity','start yyy','1 Verified original publication timestamp'):self.assertIn(want,text)
+            for want in ('Shortlist','Recent Postings','New without date','Reposts','Unknown location','Held for review'):self.assertIn(f'name="{want}"',sheets)
+            self.assertNotIn('Strict 24h',sheets)
+            r=subprocess.run([sys.executable,'report.py'],env=dict(env,SCOUT_STRICT='1'),capture_output=True,text=True)
+            with zipfile.ZipFile(env['SCOUT_REPORT']) as z:self.assertIn('name="Strict 24h"',z.read('xl/workbook.xml').decode(),r.stderr)
+    def test_coverage_workbook_shows_every_employer_and_real_results(self):
+        import os,tempfile,zipfile,coverage
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            t=Path(tmp); out=str(t/'c.xlsx')
+            with patch.dict(os.environ,SCOUT_DB=str(t/'h.sqlite'),SCOUT_QUEUE=str(t/'q.db')):
+                d=db(); apply_batch(d,old_adapter(read('first.json')[0])); d.close()
+                with sqlite3.connect(t/'q.db') as q:
+                    q.execute('create table failures(run,i,at,error)')
+                    q.executemany('insert into failures values(?,?,?,?)',[('r',13,'2026-12-14T00:00:00Z','HTTP 429'),('r',80,'2026-01-01T00:00:00Z','old failure')])
+                q.close()
+                last,jobs,failed=coverage.collected()
+                coverage.main(out)
+            i=read('first.json')[0]['i']
+            self.assertEqual((list(last),jobs[i]['stored'],set(failed)),([i],last[i]['count'],{13,80}))
+            with zipfile.ZipFile(out) as z:text=z.read('xl/sharedStrings.xml').decode()
+            for c in cfg.values():self.assertIn(c['name'].replace('&','&amp;'),text)
+            self.assertIn('Refused or failed',text)

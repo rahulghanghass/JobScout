@@ -15,7 +15,8 @@ def run(*args,env=None,**kwargs):
     return subprocess.run(args,env=env or ENV,check=True,**kwargs)
 def isolated(folder):
     return dict(ENV,SCOUT_DB=str(folder/'history.sqlite'),SCOUT_QUEUE=str(folder/'checkpoints.db'),
-                SCOUT_REPORT=str(folder/'results.xlsx'),SCOUT_METRICS=str(folder/'benchmark.json'))
+                SCOUT_REPORT=str(folder/'results.xlsx'),SCOUT_METRICS=str(folder/'benchmark.json'),
+                SCOUT_COVERAGE=str(folder/'coverage.xlsx'))
 def require(ok,msg):
     if not ok:raise RuntimeError(msg)
 def integrity():
@@ -23,25 +24,28 @@ def integrity():
         digest,name=s.split('  ',1)
         require(hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,'Changed file '+name)
     print('Packaged files match the original manifest.')
-def check_db(path,initial=False,us=129):
+def check_db(path,initial=False,us=129,groups=90):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as d:
         require(d.execute('pragma integrity_check').fetchone()[0]=='ok','SQLite check failed')
         counts=[d.execute('select count(*) from '+t).fetchone()[0] for t in ['jobs','active_us','vacancies','runs','events']]
-        require(counts[:2]+counts[3:]==[241,us,2,241] if initial else counts[:2]+counts[3:]==[262,us,25,503],str(counts))
+        require(counts==([241,us,groups,2,241] if initial else [262,us,groups,25,503]),str(counts))
         require(d.execute("select count(*) from active_us where original is not null").fetchone()[0]==us-14,'Clock count')
         print('Checked jobs, US postings, groups, runs, events',counts)
 def demo():
     # The packaged baseline was written before warehouse names were mapped to verified addresses.
-    check_db('history.sqlite',us=117)
+    check_db('history.sqlite',us=117,groups=79)
     dest=OUT/'demo'
     dest.mkdir(parents=True,exist_ok=True)
     env=isolated(dest)
+    # A replay changes nothing in a database that already holds it, so start again.
+    Path(env['SCOUT_DB']).unlink(missing_ok=True)
     run(PY,'-m','unittest','discover','-v',env=env)
     run(PY,'test_pilot.py',cwd=ROOT/'research'/'legacy',env=env)
     run(PY,'history.py','replay',env=env)
     run(PY,'fields.py',env=env)
     check_db(env['SCOUT_DB'])
     run(PY,'report.py',env=env)
+    run(PY,'coverage.py',env=env)
     with zipfile.ZipFile(env['SCOUT_REPORT']) as z:
         require(z.testzip() is None and b'Change log' in z.read('xl/workbook.xml'),'Workbook failure')
     print('Offline demo passed. Open',env['SCOUT_REPORT'])
@@ -209,6 +213,7 @@ def live(a):
         run(PY,'history.py','shortlist',env=env)
         run(PY,'fields.py',env=env)
         run(PY,'report.py',env=env)
+        run(PY,'coverage.py',env=env)
         with (base/'recent.jsonl').open('wb') as out:
             run(PY,'history.py','recent',env=env,stdout=out)
         if a.strict:
