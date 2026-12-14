@@ -139,6 +139,10 @@ def authorization(text):
     return '', offered
 
 
+# Years for people without the degree: "High school diploma and 7 years", "5 years in lieu of a degree".
+WITHOUT_DEGREE = re.compile(r"\bin lieu\b|substitut|requirements? (is|are) not met|high school|\bGED\b|\bassociate.?s?\b", re.I)
+
+
 def screen(resume, f, text):
     """(failed, unproven, notes): mandatory lines that the resume contradicts or does not show."""
     failed, unproven, notes = [], [], []
@@ -147,13 +151,18 @@ def screen(resume, f, text):
     preferred = set(sentences(f.get('preferred_qualifications', [])))
     extra = [s for s in sentences(f.get('experience', []) + f.get('education', [])) if s not in preferred and s not in stated and not HEDGED.search(s)]
     have = resume.months / 12
+    years = lambda s: [n for m in YEARS.finditer(s) if not re.match(r'[^.;]{0,20}\b(of age|old)\b', s[m.end():])
+                       # "With 90 years of experience, we ..." is about the company.
+                       for n in [int(m[1]) if m[1].isdigit() else NUMBER[m[1].lower()]] if n <= 20]
+    degree = [s for s in stated + extra if re.search(r"bachelor|master|\b[BM][AS]\b", s, re.I)]
+    # "Master's and 2 years" on one line is enough when the next one says "Bachelor's and 4 years".
+    reached = any(years(s) and min(years(s)) <= have for s in degree)
     for s in stated + [s for s in extra if re.search(r'requir|must|minimum|at least|qualif|\d\+? (years|yrs)', s, re.I)]:
         named = {k: resume.skills[k] for k, rx in SKILLS.items() if rx.search(s)}
         kinds = {k: resume.duties[k] for k, rx in DUTIES.items() if k not in CONFIG['general'] and rx.search(s)}
-        wanted = [int(m[1]) if m[1].isdigit() else NUMBER[m[1].lower()] for m in YEARS.finditer(s)
-                  if not re.match(r'[^.;]{0,20}\b(of age|old)\b', s[m.end():])]
-        # "With 90 years of experience, we ..." is about the company.
-        wanted = [n for n in wanted if n <= 20]
+        wanted = years(s)
+        if WITHOUT_DEGREE.search(s) and (degree or s not in stated) or s in degree and reached and wanted and min(wanted) > have:
+            wanted = []
         if wanted and re.search(r'experience|background|work|practice|in a\b|as a', s, re.I):
             need = min(wanted)
             if need > have:

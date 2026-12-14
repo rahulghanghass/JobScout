@@ -4,13 +4,13 @@ import json, re, sys
 from pathlib import Path
 
 # Raise this when a rule below changes, so that stored rows are derived again.
-RULES = 'v3'
+RULES = 'v4'
 FIELDS = ('responsibilities', 'mandatory_qualifications', 'preferred_qualifications', 'education', 'experience',
     'technical_skills', 'industry_experience', 'citizenship', 'clearance', 'work_authorization', 'sponsorship')
 
 # Headings are compared without punctuation. The first match wins, and '' ends a section.
 HEADINGS = [(name, re.compile(rx, re.I)) for name, rx in [
-    ('preferred_qualifications', r'(preferred|desired|nice to have|bonus|pluses)\b.*|what we would like you to have|(education|experience)[/ a-z]{0,20} preferred|.*\b(preferred|desired) (qualifications?|skills|experience|education).*|.*(nice to have|a plus)'),
+    ('preferred_qualifications', r'(preferred|desired|nice to have|bonus|pluses)\b.*|what we would like you to have|(education|experience)[/ a-z]{0,20} preferred|.*\b(preferred|desired) (qualifications?|skills|experience|education).*'),
     ('mandatory_qualifications', r'((minimum|required|basic|mandatory|key|job|essential) )*(qualifications?|requirements|prerequisites|skills)( (and|&) (requirements|experience|skills|qualifications))?|'
         r'(minimum|required|basic|mandatory) .{0,50}\b(qualifications?|requirements?|skills|experience|education|abilities|criteria)( required)?|you (should|must) have|what (you will|you.ll|you) (need|bring)|what we.re looking for|who you are|'
         r'knowledge,? skills,?( and| &)? abilities.*|(skills|knowledge) (and|&) (abilities|competency)|(position|employment) qualifications|requirements/qualifications|'
@@ -36,7 +36,7 @@ PATTERNS = {name: re.compile(rx, re.I) for name, rx in {
 }.items()}
 # Equal opportunity text lists citizenship and similar words as protected traits, not as requirements.
 EQUAL = re.compile(r'\b(discriminat\w+|equal (employment )?opportunit\w+|protected (veteran|class|characteristic|status)|without regard|regardless of|sexual orientation|national origin)\b', re.I)
-# "Minimum of 5 years of experience" and "SQL is a plus" are requirements and no headings.
+# "Minimum of 5 years of experience", "SQL is a plus" and "Preferred: SQL" are requirements and no headings.
 STATEMENT = re.compile(r'\d ?\+|\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b.{0,12}\byears?\b|\b(is|are|would be|as) (an? )?(strong )?(plus|preferred|desired|bonus|nice to have|required)\b', re.I)
 # The same word list that match.py scores with.
 CONFIG = json.loads(Path('matching.json').read_text(encoding='utf-8'))
@@ -57,7 +57,7 @@ def extract(text):
         bare = line.strip(' :*•-–#\t').replace('’', "'")
         if not bare:
             continue
-        head = next((name for name, rx in HEADINGS if len(bare) <= 70 and not bare.endswith('.') and not STATEMENT.search(bare) and rx.fullmatch(bare)), None)
+        head = next((name for name, rx in HEADINGS if len(bare) <= 70 and not bare.endswith('.') and not STATEMENT.search(bare) and not SKILLS.search(bare) and rx.fullmatch(bare)), None)
         if head is not None:
             section = head
             continue

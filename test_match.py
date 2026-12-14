@@ -123,6 +123,17 @@ class Mandatory(unittest.TestCase):
         x = self.outcome('With 90 years of experience, we are proud of our company')
         self.assertNotIn('years', ' '.join(x['problems']))
 
+    def test_years_of_another_way_in_do_not_reject(self):
+        for line in ('High school diploma and seven years of experience', 'If education requirements are not met, at least seven years of experience required',
+                     "Bachelor's degree in Business and 2 years of experience\nBachelor's degree in Business and 6 years of experience"):
+            self.assertEqual(self.outcome(line)['outcome'], 'qualified', line)
+        self.assertEqual(self.outcome("Bachelor's degree in Business and 6 years of experience")['outcome'], 'rejected')
+
+    def test_a_preference_in_the_middle_ends_no_section(self):
+        f = extract('Qualifications\nAdvanced Excel\nExperience with BI tools or SAP a plus\nStrong financial modeling skills\nPreferred: Python\nKnowledge of audits\nPreferred Qualifications\nA third language')
+        self.assertEqual(len(f['mandatory_qualifications']), 5)
+        self.assertEqual(f['preferred_qualifications'], ['A third language'])
+
     def test_real_sponsorship_sentences(self):
         for s in ('This position is not open for Visa sponsorship or to existing Visa holders',
                   'At this time, Ally will not sponsor a new applicant for employment authorization for this position.',
