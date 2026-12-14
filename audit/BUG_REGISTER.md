@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-23 issues: 21 corrected, 2 open.
+30 issues, all corrected. JS-19, JS-20 and JS-24 to JS-30 belong to the development phase after the audit. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -24,11 +24,18 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-16 | Low | Corrected | A possible repost was labelled "Verified original posting timestamp". |
 | JS-17 | Low | Corrected | Long text vanished from Excel cells. |
 | JS-18 | Low | Corrected | robots.txt parsing was too loose. |
-| JS-19 | Medium | Open, needs a decision | Twelve Flexport warehouse jobs are outside the US view. |
-| JS-20 | Low | Open, not exploitable here | Dependency advisories. |
+| JS-19 | Medium | Corrected | Twelve Flexport warehouse jobs were outside the US view. |
+| JS-20 | Low | Corrected for Rust | Dependency advisories. |
 | JS-21 | High | Corrected | iCIMS pages state no job count. |
 | JS-22 | Low | Corrected | Chromium ran without its sandbox. |
 | JS-23 | Medium | Corrected | A single-page probe counted as a board baseline. |
+| JS-24 | High | Corrected | Jobs without an official job number were rejected, sometimes with their whole board. |
+| JS-25 | High | Corrected | The daily list used a rolling 24-hour window and exact times only. |
+| JS-26 | High | Corrected | Some portals move jobs between pages while they are read. |
+| JS-27 | High | Corrected | Some portals state more jobs than they show. |
+| JS-28 | High | Corrected | A repeated job on a page was accepted as proof of a complete list. |
+| JS-29 | Medium | Corrected | Workday limits requests across all its customers. |
+| JS-30 | Low | Corrected | The demo failed when its database already existed. |
 
 ## JS-01 (Critical)
 
@@ -266,29 +273,29 @@ robots.txt parsing was too loose.
 
 ## JS-19 (Medium)
 
-Twelve Flexport warehouse jobs are outside the US view.
+Twelve Flexport warehouse jobs were outside the US view.
 
-- **Where:** legacy.py:33, main.rs:104
-- **Evidence:** Locations such as "Dallas Warehouse" name no country. For ten of the twelve, the office records name none either.
-- **Root cause:** The source does not state it.
-- **Impact:** The US sheet shows 103 Flexport jobs where a person might count up to 115.
-- **Correction:** Decide whether a reviewed list of warehouse names may count as US evidence.
-- **Status:** Open, needs a decision
-- **Regression test:** None.
-- **Remaining limit:** Rows are stored with us=0.
+- **Where:** legacy.py, main.rs
+- **Evidence:** Locations such as "Dallas Warehouse" name no country.
+- **Root cause:** The job itself does not state it.
+- **Impact:** The US sheet showed 103 Flexport jobs instead of 115.
+- **Correction:** locations.json lists reviewed site names, each with an official source (rules.py).
+- **Status:** Corrected
+- **Regression test:** test_rules.py.
+- **Remaining limit:** A new warehouse name stays in the Unknown location sheet until it is reviewed.
 
 ## JS-20 (Low)
 
 Dependency advisories.
 
 - **Where:** Cargo.lock
-- **Evidence:** OSV lists chrono and fxhash as unmaintained, and the bundled SQLite 3.46.0 for CVE-2026-119375.
+- **Evidence:** OSV listed the bundled SQLite 3.46.0 for CVE-2026-119375, and chrono and fxhash as unmaintained.
 - **Root cause:** Upstream status.
-- **Impact:** The SQLite issue needs a hostile database and WAL file on this computer. JobScout opens only its own files and does not use WAL.
-- **Correction:** Move to a newer sqlx release in a separate change.
-- **Status:** Open, not exploitable here
-- **Regression test:** None.
-- **Remaining limit:** sqlx 0.9.1 exists. Whether it includes the fix was not checked.
+- **Impact:** The SQLite issue needs a hostile database and WAL file on this computer.
+- **Correction:** sqlx 0.9.1 with SQLite 3.54.1.
+- **Status:** Corrected for Rust
+- **Regression test:** Full test suite, and an older database read by the new version.
+- **Remaining limit:** Python 3.12.5 brings SQLite 3.45.3, which is still affected. chrono and fxhash remain unmaintained.
 
 ## JS-21 (High)
 
@@ -327,4 +334,95 @@ A single-page probe counted as a board baseline.
 - **Correction:** Compare board runs only with board runs.
 - **Status:** Corrected
 - **Regression test:** test_detail_probe_is_not_a_board_baseline passes.
+- **Remaining limit:** None known.
+
+## JS-24 (High)
+
+Jobs without an official job number were rejected, sometimes with their whole board.
+
+- **Where:** history.py, src/boards.rs, src/portals.rs, legacy.py
+- **Evidence:** AdventHealth (5) lists jobs whose address ends in "_-1". The second one was taken for a repeated job and the scan of about 4,000 jobs failed.
+- **Root cause:** The posting number was required and was the only key.
+- **Impact:** @@5@@
+- **Correction:** identity.py finds or derives a stable key. Official numbers stay blank when the employer gives none.
+- **Status:** Corrected
+- **Regression test:** test_identity.py (13 tests) and Rust adapter tests.
+- **Remaining limit:** If a job without a number or its own address changes title, it becomes a new job.
+
+## JS-25 (High)
+
+The daily list used a rolling 24-hour window and exact times only.
+
+- **Where:** report.py
+- **Evidence:** One platform in the pilot publishes exact first-publication times, so the list stayed empty.
+- **Root cause:** The rule did not match the aim of a daily list.
+- **Impact:** Dated and "Posted Yesterday" jobs were never listed.
+- **Correction:** Calendar window in New York time with seven evidence classes (rules.py). The old rule remains as an option.
+- **Status:** Corrected
+- **Regression test:** test_rules.py, including both daylight saving changes.
+- **Remaining limit:** Most portals state the start of the current posting, not the first publication.
+
+## JS-26 (High)
+
+Some portals move jobs between pages while they are read.
+
+- **Where:** src/portals.rs
+- **Evidence:** Phenom (7) needed four passes to show all 303 jobs.
+- **Root cause:** The sort order is not stable on the server.
+- **Impact:** A scan could miss jobs and fail, or count one twice.
+- **Correction:** Up to four passes, joined until the stated total is reached. Anything less fails.
+- **Status:** Corrected
+- **Regression test:** Rust adapter tests.
+- **Remaining limit:** More requests on such boards.
+
+## JS-27 (High)
+
+Some portals state more jobs than they show.
+
+- **Where:** employers.json, history.py
+- **Evidence:** Taleo: employers 60, 70, 81 and 86. City of Hope: employer 64.
+- **Root cause:** Portal behavior.
+- **Impact:** Calling such a list complete could later mark open jobs as removed.
+- **Correction:** These employers are marked partial. Their lists add jobs and never remove any.
+- **Status:** Corrected
+- **Regression test:** test_a_partial_list_never_removes_a_job in test_rules.py.
+- **Remaining limit:** Closed jobs on these boards stay listed.
+
+## JS-28 (High)
+
+A repeated job on a page was accepted as proof of a complete list.
+
+- **Where:** src/portals.rs, found before release
+- **Evidence:** On Dallas ISD (70) the pages start again from the first one. At City of Hope (64) a repeat hides another job.
+- **Root cause:** The rule compared rows, not different jobs.
+- **Impact:** A false complete scan.
+- **Correction:** Rule removed. Only different jobs count.
+- **Status:** Corrected
+- **Regression test:** Rust adapter tests.
+- **Remaining limit:** None known.
+
+## JS-29 (Medium)
+
+Workday limits requests across all its customers.
+
+- **Where:** src/main.rs
+- **Evidence:** Requests to one employer caused HTTP 429 at others.
+- **Root cause:** The limit was kept per host, and every employer has its own host.
+- **Impact:** Many employers failed in one run.
+- **Correction:** One gate per platform domain, five seconds apart. A 429 stops the platform for that run.
+- **Status:** Corrected
+- **Regression test:** tenants_on_one_host_share_a_rate_gate and a_rate_limit_stops_the_platform_for_the_run.
+- **Remaining limit:** A first full run takes longer.
+
+## JS-30 (Low)
+
+The demo failed when its database already existed.
+
+- **Where:** jobscout.py
+- **Evidence:** The second demo run found no new events.
+- **Root cause:** Repeated input is ignored by design.
+- **Impact:** A false error for the user.
+- **Correction:** The demo starts with a fresh database.
+- **Status:** Corrected
+- **Regression test:** JobScout.cmd demo twice.
 - **Remaining limit:** None known.

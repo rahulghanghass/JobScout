@@ -1,34 +1,42 @@
 # Remaining tasks
 
-## 1. Daily runs
+## 1. Five-day validation
 
-Run once a day from the JobScout folder, with a new ID each day:
+Two versions run side by side. Each has its own folder and database.
 
-    .\JobScout.cmd collect --run-id day02 --boards
+| | Audited version | Current version |
+|---|---|---|
+| Folder | `C:\Users\rahul\JobScout-validation` (tag `audit-complete-20261213`) | the JobScout folder |
+| Command, day 1 | `.\JobScout.cmd collect --run-id val-day01 --boards` | `.\JobScout.cmd collect --run-id cal-day01 --boards --folder daily` |
+| Employers | 10 whole boards | All employers with a supported board |
+| What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers and partial lists |
 
-If a run is interrupted, repeat the same command with the same ID. Then open `runs\live\results.xlsx`.
+Use a new run ID each day: `val-day02`, `cal-day02` and so on. Run the two commands one after the other, not at the same time, because both read Workday. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
 
 A day passes when:
 
 - The command succeeds, or the Failures sheet explains every failed employer.
-- The job counts in the Collections sheet match the counts shown on the portals.
-- Three jobs from the Change log sheet match the live portal: one new, one modified and one removed, where present.
-- No job is shown as removed while it is still open on the portal.
-- Every row in the Strict 24h sheet has a Greenhouse publication time inside the window.
+- Job counts in the Collections sheet match the portals for five employers checked by hand.
+- Three jobs from the Change log match the live portal: one new, one changed and one removed, where present.
+- No job is shown as removed while it is still open.
+- Audited version: every row in Strict 24h has a Greenhouse publication time inside the 24 hours.
+- Current version: every row in Recent Postings has date evidence of class 1, 2 or 3 between 12:00 AM New York time of the previous day and the scan. Check five rows against the portal.
+- Current version: no job appears in the Shortlist on two days.
+- Current version: no job appears twice, and no job without an official number changes its JobScout ID.
 
-After five such days, reassess readiness. Do not fill gaps with simulated data.
+The window rules are judged separately. A job can be correct in the calendar list and absent from the strict list.
+
+Record failures as they are. Do not fill a gap with simulated data. A missed day means one more day at the end.
 
 ## 2. Decisions needed
 
-- **Warehouse jobs (JS-19).** May a reviewed list of Flexport warehouse names count as US evidence?
-- **Boards under review (13, 30, 68 and 89).** Do these sites belong to the pilot employers, and are the jobs in the US? Until that is settled, 3,478 jobs stay out of the US sheet.
-- **Oracle posting time.** Oracle supplies an exact posted start time. May it count as first publication? That meaning is not confirmed, so it does not count today.
+- **Boards shared by several companies** (2, 7, 9, 25, 26, 34, 47, 58 and 68). Their postings do not name a verified hiring company, or the company is not on the reviewed list. The jobs stay in Held for review until official evidence exists.
+- **Partial boards.** Closed jobs on partial lists stay listed. Decide whether they should expire after some days without being seen.
 
 ## 3. Development, in order
 
-1. Board readers for the ten portals that have only one known page.
-2. Configurations for the other 77 pilot employers.
-3. A daily schedule with an alert on failure and a backup of `runs\live`.
-4. A newer sqlx release for the SQLite advisory (JS-20).
-5. One stored copy of each description.
-6. Resume matching, after the daily runs have passed.
+1. Permission or an official feed for employers with restricted access.
+2. Readers for Dayforce, Cornerstone, NEOGOV and Taleo Business Edition, if the site rules allow it.
+3. A daily schedule with an alert on failure and a backup of the database.
+4. A newer Python, which closes the SQLite advisory for Python too.
+5. Resume matching, after the five days have passed.

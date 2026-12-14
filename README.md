@@ -2,6 +2,44 @@
 
 # Pilot job discovery | 13 December 2026
 
+**Current behavior is described in the next four sections. "What ran" further down is the record of the first version.**
+
+## Daily result: the calendar window
+
+A run lists US jobs published from 12:00 AM New York time of the previous calendar day up to the last successful scan. The window is computed on every run and follows daylight saving time. A run on 13 December at 7:30 PM covers 12 December 12:00 AM to 13 December 7:30 PM.
+
+`rules.py` sorts every job into one evidence class:
+
+| Class | Meaning | Can be recent |
+|---:|---|---|
+| 1 | Verified original publication timestamp | Yes |
+| 2 | Verified publication date | Yes |
+| 3 | Employer-reported relative date, such as Posted Yesterday | Yes |
+| 4 | Verified repost or republication | No |
+| 5 | Newly observed, no date evidence | No, separate sheet |
+| 6 | Updated existing job | No |
+| 7 | Unknown, contradictory or future date | No |
+
+A plain date or a label never gets an invented time. Oracle, Workday, iCIMS and most others publish the start of the current posting, which is stored as "current posting start" and not as original publication. SuccessFactors refreshes its dates, so they prove nothing. The raw value, its source field, the basis and a confidence level are stored with each job.
+
+The workbook has these sheets: Shortlist (recent jobs that no earlier run listed), Recent Postings, New without date, Reposts, Unknown location, Held for review and others. Add `--strict` for the former rule of exact timestamps in the last 24 hours.
+
+## Job identifiers
+
+A job is never dropped because the employer shows no number. `identity.py` uses, in order: the official posting ID, the official requisition ID, the identifier in the job address, a hash of the cleaned address (`JS-URL-...`), or a hash of employer, title, location and department (`JS-CUSTOM-...`). The workbook shows the JobScout ID, both official IDs, the source and the confidence in separate columns. Official columns stay blank when the employer gives nothing. If a number appears later, it is added to the stored job. An unclear match stays a separate job and is marked ambiguous.
+
+## Locations and employers
+
+`locations.json` lists site names that count as US locations, each with an official source. A name counts for its own employer only. Jobs without evidence go to the Unknown location sheet. Jobs in several places are read from all places, not only the first.
+
+Some portals serve a whole company group. Their jobs are held until the posting itself names a verified hiring company. The relation to the original H-1B employer is shown beside the job. H-1B history is never carried over to another company.
+
+## Derived fields
+
+`fields.py` copies lines about duties, required and preferred qualifications, education, experience, skills, citizenship, clearance, work authorization and sponsorship into the table `job_fields`. Every value is quoted from the stored description. An empty field means that nothing was found, not that nothing is required.
+
+## First version
+
 This package contains the Rust collector source, a working Python reference and history engine, captured public data and a reproducible Excel report. No application, sign-in, matching, AI evaluation or recurring task was performed. The selected employer IDs are zero-based positions in the 100-employer reviewed pilot. Add two to locate the corresponding Pilot 100 Excel row. The original workbook is unchanged.
 
 ## What ran
@@ -63,23 +101,26 @@ Only use where browser automation is permitted. Do not use a browser to work aro
 
 ## Full boards
 
-`--boards` reads every posting on the configured Workday, Oracle Recruiting Cloud and classic iCIMS sites (employers 8, 13, 18, 30, 31, 61, 68 and 89) without a browser. `src/boards.rs` requests the same public JSON or HTML that each portal's search page loads.
+`--boards` reads every posting of the employers marked "Full board supported" in employers.json, and all that the portal shows for those marked "Partial retrieval supported". `src/boards.rs` handles Workday, Oracle and classic iCIMS. `src/portals.rs` handles iCIMS Jibe, Taleo, SAP SuccessFactors, Phenom, PageUp, Avature, BambooHR, Trakstar and the City of Hope site.
 
-* robots.txt is read first. A refusal, a disallowed path or a 403 or 429 stops that employer.
-* A scan is accepted only when the number of unique postings equals the declared total. For iCIMS the total comes from the sitemap named in robots.txt, or from its numbered pages when there is no sitemap. Empty pages, repeated postings, a changed total and Workday's 2,000 count cap are errors. Nothing is written for a failed scan.
-* Descriptions are requested one at a time, at most 200 per employer and run. Stored descriptions are skipped, except that one seventh of them is read again each day to notice edits. A refused description request stops further requests but keeps the complete listing.
-* Boards whose employer match is under review (13, 30, 68 and 89) are listed without descriptions and stay out of the US and strict sheets.
-* Source dates on these portals are stored as labels. They are not documented as first publication times, so these jobs never enter the strict 24-hour list.
+* employers.json is the only configuration. The Rust program contains a copy from build time and refuses a file that differs, so a change needs a rebuild.
+* robots.txt is read first. A refusal, a challenge, a disallowed path or a 403 stops that employer. A 429 stops the whole platform for the rest of the run.
+* A full scan counts only when the number of different jobs equals the stated total. Some portals shuffle jobs between pages. Their list is read up to four times until the total is reached. Anything less is an error and changes nothing.
+* A partial list adds and updates jobs. It never marks a job as missing or removed.
+* Workday counts stop at 2,000. Larger boards are read group by group when two filters agree on the total.
+* At most 200 descriptions are read per employer and run, recent jobs first. Set SCOUT_MAX_DETAILS to a number from 0 to 5000 to change this. The rest follow on later runs. Stored descriptions are read again once a week.
+* Each description is saved as soon as it is read. Repeat the same run ID after an interruption to continue.
+* `--only 5,10` limits a run to some employers. `--folder dev` keeps its database, log and reports in runs\dev.
 
 ## State and recovery
 
-Rust runs up to three employers concurrently with a shared Reqwest pool and Governor gates per host, at least three seconds apart. Increase seconds in employers.json for stricter limits. Redirects, 403, 429 and Retry-After responses stop that feed without automatic retries. Connection failures, timeouts and transient 502/503/504 statuses have up to three attempts with four and eight second backoff. Tracing emits structured JSON to stderr. Browser errors do not trigger feed retries.
+Rust reads up to six platforms at once and one employer at a time per platform, with a shared Reqwest pool and one Governor gate per platform domain, at least three seconds apart (five for Workday). Increase seconds in employers.json for stricter limits. Redirects, 403, 429 and Retry-After responses stop that feed without automatic retries. Connection failures, timeouts and transient 502/503/504 statuses have up to three attempts with four and eight second backoff. Tracing emits structured JSON to stderr. Browser errors do not trigger feed retries.
 
-SQLx checkpoints a normalized employer batch in `checkpoints.db` before Python writes `history.sqlite`, while holding an exclusive OS lock on `checkpoints.db.lock` to reject overlapping runs and enforcing a `25 MiB` HTTP body cap. The bridge uses JSON over stdin, not shell interpolation. Pending batches are retried on startup. An interrupted pre-checkpoint fetch must be repeated. Completed employer keys skip repeat fetches on resume. A crash after history commit but before checkpoint completion is safe because `(employer, observation time)` is unique in `runs` and idempotently acknowledged on replay. If `history.py stdin` rejects a snapshot (`exit 3`, e.g. empty, malformed or `>30%` depleted), Rust atomically archives the full payload and reason into `quarantine(k, payload, reason, at)`, marks `done=2` in `queue` without causing false removals, fails the offending run with the employer ID, and leaves subsequent new run IDs unblocked. Transient writer failures (`exit != 0, 3`) remain `done=0` for retry. No mid-page checkpointing.
+SQLx checkpoints a normalized employer batch in `checkpoints.db` before Python writes `history.sqlite`, while holding an exclusive OS lock on `checkpoints.db.lock` to reject overlapping runs and enforcing a `25 MiB` HTTP body cap. The bridge uses JSON over stdin, not shell interpolation. Pending batches are retried on startup. An interrupted pre-checkpoint fetch must be repeated. Completed employer keys skip repeat fetches on resume. A crash after history commit but before checkpoint completion is safe because `(employer, observation time)` is unique in `runs` and idempotently acknowledged on replay. If `history.py stdin` rejects a snapshot (`exit 3`, e.g. empty, malformed or `>30%` depleted), Rust atomically archives the full payload and reason into `quarantine(k, payload, reason, at)`, marks `done=2` in `queue` without causing false removals, fails the offending run with the employer ID, and leaves subsequent new run IDs unblocked. Transient writer failures (`exit != 0, 3`) remain `done=0` for retry. List pages are not checkpointed. Descriptions are.
 
-* runs records successful board or detail observations. jobs holds the current per-posting state. events holds new versions on change and lightweight entries for unchanged or missing posts. vacancies groups active_us by employer plus requisition, falling back to posting ID. Multiple locations and shared IDs retain independent histories. candidates is a separate partial-link ledger.
+* runs records successful board or detail observations. jobs holds the current per-posting state. events holds one entry per job and scan. For a change it also keeps the replaced values. The current text is only in jobs. vacancies groups active_us by employer plus requisition, falling back to posting ID. Multiple locations and shared IDs retain independent histories. candidates is a separate partial-link ledger.
 * Baseline rows never count as new. A removed ID returning is a possible repost. Removal needs two consecutive accepted board misses and at least 24 hours since the job was last seen. A new posting on a known requisition is a possible repost only when the title repeats or an earlier posting of that requisition has gone. Empty, duplicate, invalid, total-mismatched and unusually depleted snapshots are rejected. Large-loss protection triggers above 30 percent for boards with at least ten tracked IDs. After checking the portal yourself, set SCOUT_ACCEPT_LOSS to the employer ID for one run to accept a real drop. Lever has no count guarantee. Removal means absent from the feed, not confirmed filled. Detail-only probes cannot remove jobs. Page formatting can create apparent modifications.
-* Only timezone-aware, nonfuture Greenhouse first_published values enter strict time checks. Date-only values can be classified separately and never pass. A changed original timestamp is held for review. Updates, creation, detection and observation are separate. Event status and date reliability are distinct columns. A newly observed item with a published time retains the stronger publication evidence. The original time is still available when a record is modified. The time window is open at the lower bound and closed at the end.
+* In the optional strict report, only timezone-aware, nonfuture Greenhouse first_published values count. Date-only values can be classified separately and never pass. A changed original timestamp is held for review. Updates, creation, detection and observation are separate. Event status and date reliability are distinct columns. A newly observed item with a published time retains the stronger publication evidence. The original time is still available when a record is modified. The time window is open at the lower bound and closed at the end.
 * Back up the data before changing configuration. Do not reassign IDs. No matching, ranking or application workflow is included.
 
 ## Fairness of the benchmark
