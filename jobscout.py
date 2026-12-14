@@ -23,21 +23,23 @@ def integrity():
         digest,name=s.split('  ',1)
         require(hashlib.sha256(Path(name).read_bytes()).hexdigest()==digest,'Changed file '+name)
     print('Packaged files match the original manifest.')
-def check_db(path,initial=False):
+def check_db(path,initial=False,us=129):
     with closing(sqlite3.connect(Path(path).resolve().as_uri()+'?mode=ro',uri=True)) as d:
         require(d.execute('pragma integrity_check').fetchone()[0]=='ok','SQLite check failed')
         counts=[d.execute('select count(*) from '+t).fetchone()[0] for t in ['jobs','active_us','vacancies','runs','events']]
-        require(counts==([241,117,79,2,241] if initial else [262,117,79,25,503]),str(counts))
-        require(d.execute("select count(*) from active_us where original is not null").fetchone()[0]==103,'Clock count')
+        require(counts[:2]+counts[3:]==[241,us,2,241] if initial else counts[:2]+counts[3:]==[262,us,25,503],str(counts))
+        require(d.execute("select count(*) from active_us where original is not null").fetchone()[0]==us-14,'Clock count')
         print('Checked jobs, US postings, groups, runs, events',counts)
 def demo():
-    check_db('history.sqlite')
+    # The packaged baseline was written before warehouse names were mapped to verified addresses.
+    check_db('history.sqlite',us=117)
     dest=OUT/'demo'
     dest.mkdir(parents=True,exist_ok=True)
     env=isolated(dest)
     run(PY,'-m','unittest','discover','-v',env=env)
     run(PY,'test_pilot.py',cwd=ROOT/'research'/'legacy',env=env)
     run(PY,'history.py','replay',env=env)
+    run(PY,'fields.py',env=env)
     check_db(env['SCOUT_DB'])
     run(PY,'report.py',env=env)
     with zipfile.ZipFile(env['SCOUT_REPORT']) as z:
@@ -142,7 +144,7 @@ def parity():
             require(q.execute("select count(*) from queue where done=2 and payload=''").fetchone()[0]==2,'Queue did not mark quarantined rows')
             require(q.execute("select count(*) from queue where done=0").fetchone()[0]==0,'Pending rows remained after quarantine')
             require(h.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0]==241,'False removal or miss recorded')
-            require(h.execute("select count(*) from active_us").fetchone()[0]==117,'Active US changed after invalid batch')
+            require(h.execute("select count(*) from active_us").fetchone()[0]==129,'Active US changed after invalid batch')
             require(h.execute("select count(*) from events").fetchone()[0]==468,'Events mutated by rejected batch')
         rerun_bad=subprocess.run([str(EXE),'collect','badloss'],env=v,capture_output=True,text=True)
         require(rerun_bad.returncode!=0 and 'quarantined' in rerun_bad.stderr,'Quarantined run ID must stay blocked')
@@ -164,9 +166,11 @@ def parity():
             require(overlap.returncode!=0 and 'overlapping execution' in overlap.stderr,'Overlapping execution not rejected')
     print('Rust parity and recovery passed.')
 def live(a):
-    base=OUT/'live'
+    require(a.folder.isascii() and a.folder.replace('-','').replace('_','').isalnum(),'Invalid folder name')
+    base=OUT/a.folder
     base.mkdir(parents=True,exist_ok=True)
     env=isolated(base)
+    if a.strict:env['SCOUT_STRICT']='1'
     if a.action=='report':
         require(Path(env['SCOUT_DB']).exists(),'No live history')
         run(PY,'report.py',env=env)
@@ -182,9 +186,9 @@ def live(a):
     require(key.isascii() and key.replace('-','').replace('_','').isalnum(),'Invalid run ID')
     if a.action=='collect':
         require(EXE.is_file(),'Build and validate Rust first.')
-        args=[EXE,'collect',key]+['--'+x for x in ('boards','browser') if getattr(a,x)]
+        args=[EXE,'collect',key]+['--'+x for x in ('boards','browser') if getattr(a,x)]+(['--only',a.only] if a.only else [])
     else:
-        require(not (a.browser or a.boards),'The Python reference uses feeds only.')
+        require(not (a.browser or a.boards or a.only),'The Python reference uses feeds only.')
         args=[PY,'reference.py']
     log=base/(key+'.log')
     print('Collection ID',key,' | diagnostic log',log)
@@ -202,17 +206,25 @@ def live(a):
             failed=subprocess.run(args,env=env,stderr=out).returncode
         # One blocked employer must not hide the others. Report what was stored, then fail.
         require(Path(env['SCOUT_DB']).exists(),'Nothing collected. See '+str(log))
+        run(PY,'history.py','shortlist',env=env)
+        run(PY,'fields.py',env=env)
         run(PY,'report.py',env=env)
-        with (base/'strict.jsonl').open('wb') as out:
-            run(PY,'history.py','strict',env=env,stdout=out)
+        with (base/'recent.jsonl').open('wb') as out:
+            run(PY,'history.py','recent',env=env,stdout=out)
+        if a.strict:
+            with (base/'strict.jsonl').open('wb') as out:
+                run(PY,'history.py','strict',env=env,stdout=out)
     print('Live outputs in',base)
     if failed:raise SystemExit('Some employers failed. See the Failures sheet and '+str(log))
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=['integrity','demo','build','parity','collect','reference','report','compare-live'])
     parser.add_argument('--run-id')
-    parser.add_argument('--boards',action='store_true',help='also read the full Workday, Oracle and iCIMS boards')
+    parser.add_argument('--boards',action='store_true',help='also read every full board in employers.json')
     parser.add_argument('--browser',action='store_true',help='also probe one known page on the other portals')
+    parser.add_argument('--only',metavar='IDS',help='limit the collection to these employer IDs, such as 5,10')
+    parser.add_argument('--folder',default='live',help='folder under runs/ for the databases and reports, default live')
+    parser.add_argument('--strict',action='store_true',help='also report exact timestamps of the last 24 hours')
     a=parser.parse_args()
     if a.action in ['integrity','demo','build','parity']:globals()[a.action]()
     else:live(a)

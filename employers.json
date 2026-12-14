@@ -678,7 +678,7 @@
     "i": 38,
     "name": "Lehigh University",
     "cohort": "Browser-based search required",
-    "platform": "PageUp",
+    "platform": "PageUp classic",
     "board": "https://careers.pageuppeople.com/865/cw/en-us/listing",
     "feed": "",
     "sample": "https://careers.pageuppeople.com/865/cw/en-us/job/504132/gift-accounting-coordinator",
@@ -1062,8 +1062,8 @@
     "identifier": "",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": "Staff section only."
+    "status": "Partial retrieval supported",
+    "note": "Staff section only. On 13 December 2026 the portal stated 102 jobs and showed 87."
   },
   {
     "i": 61,
@@ -1185,8 +1185,8 @@
     "identifier": "WAREH001113",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": ""
+    "status": "Partial retrieval supported",
+    "note": "One known job page. robots.txt disallows the request that loads the list."
   },
   {
     "i": 68,
@@ -1433,8 +1433,8 @@
     "identifier": "260002L5",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": ""
+    "status": "Partial retrieval supported",
+    "note": "On 13 December 2026 the portal stated more jobs than the 841 it showed."
   },
   {
     "i": 82,
@@ -1450,8 +1450,8 @@
     "identifier": "76599",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": ""
+    "status": "Partial retrieval supported",
+    "note": "The portal states and shows exactly 100 jobs, which looks like a display limit."
   },
   {
     "i": 83,
@@ -1518,8 +1518,8 @@
     "identifier": "",
     "review": "",
     "seconds": 3,
-    "status": "Full board supported",
-    "note": "Staff section only."
+    "status": "Partial retrieval supported",
+    "note": "On 13 December 2026 the portal stated more jobs than the 183 it showed. Postings name a department and no place, so their location stays unknown."
   },
   {
     "i": 87,

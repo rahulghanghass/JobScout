@@ -24,7 +24,7 @@ FIELDS = {
     'oracle.ExternalPostedStartDate': START, 'oracle.PostedDate': START,
     'workday.startDate': START, 'workday.postedOn': START,
     'icims.datePosted': START, 'jibe.posted_date': START, 'taleo.PostingDate': START,
-    'ukg.PostedDate': START, 'bamboohr.datePosted': START, 'phenom.postedDate': START,
+    'bamboohr.datePosted': START, 'phenom.postedDate': START,
     'pageup.datePosted': START, 'avature.DatePosted': START, 'trakstar.datePosted': START,
     'cityofhope.datePosted': START,
     # Every job on these boards carries a date from the last month, however old the job is.

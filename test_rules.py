@@ -112,6 +112,9 @@ class Places(unittest.TestCase):
         self.assertIn('Lewisville', evidence)
         self.assertIn('https://', evidence)
         self.assertEqual(geography('Dallas Warehouse', None)[0], 'Unknown')
+        # A verified prefix covers every school behind it, whatever its name.
+        self.assertEqual(geography('West Side-1 Canada Street (Mexico School)', None, history.places[81])[0], 'US')
+        self.assertEqual(geography('Multiple Locations', None, history.places[81])[0], 'Unknown')
 
     def test_hiring_entity(self):
         c = dict(review='Verify', entities={'Global Montello Group Corp.': 'affiliate'})
@@ -170,11 +173,33 @@ class Store(unittest.TestCase):
         self.assertFalse(recent(r, ny(2026, 12, 12, 10)))
         self.assertNotIn('2026-12-12', r['dates'])
 
+    def test_rows_the_portal_repeats_count_towards_its_total(self):
+        a = dict(self.job, detail='https://' + history.urlsplit(history.cfg[9]['board']).hostname + '/1')
+        push = lambda **board: apply_batch(self.d, dict(i=9, time=NOW.isoformat(), jobs=[a], board=dict(declared_total=3, pages=1, **board)))
+        with self.assertRaises(ValueError):
+            push(repeated=1)
+        push(repeated=2)
+        self.assertEqual(self.titles('select key_count from board_scans'), [1])
+
     def test_an_empty_board_needs_a_stated_total_of_zero(self):
         self.scan(ny(2026, 12, 12, 9))
         self.assertEqual(self.titles('select declared_total from board_scans'), [0])
         with self.assertRaises(ValueError):
             apply_batch(self.d, dict(i=9, time=NOW.isoformat(), jobs=[], board=dict(declared_total=None, pages=1)))
+
+    def test_a_partial_list_never_removes_a_job(self):
+        job = lambda n: dict(self.job, posting_id=str(n), requisition=None, detail='https://temple.taleo.net/%d' % n)
+        push = lambda day, ids, i=60, **board: apply_batch(self.d, dict(i=i, time=ny(2026, 12, day, 9).isoformat(),
+            jobs=[job(n) for n in ids], board=dict(declared_total=102, pages=1, partial=True, **board)))
+        push(10, range(20))
+        push(12, [0, 20])
+        push(14, [0])
+        self.assertEqual(self.titles("select count(*) from jobs where status='listed'"), [21])
+        self.assertEqual(self.titles("select event from jobs where pid='20'"), ['new'])
+        self.assertEqual(set(self.titles('select scope from runs')), {'partial'})
+        self.assertEqual(set(self.titles('select status from board_scans')), {'partial_list'})
+        with self.assertRaises(ValueError):
+            push(15, [0], i=70)
 
     def test_an_older_database_is_upgraded_in_place(self):
         with tempfile.TemporaryDirectory() as tmp:

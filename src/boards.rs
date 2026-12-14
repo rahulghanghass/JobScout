@@ -9,10 +9,10 @@ pub const MAX_LISTED: u64 = 10_000;
 const WORKDAY_CAP: u64 = 2_000;
 
 pub fn supported(e: &Employer) -> bool {
+    let listed = ["Workday", "Oracle Recruiting Cloud", "iCIMS"].contains(&e.platform.as_str());
     e.feed.is_empty()
-        && e.status == FULL
-        && (["Workday", "Oracle Recruiting Cloud", "iCIMS"].contains(&e.platform.as_str())
-            || portals::known(&e.platform))
+        && (e.status == FULL && (listed || portals::known(&e.platform))
+            || e.status == PARTIAL && portals::known(&e.platform))
 }
 pub fn host(url: &str) -> Option<String> {
     Url::parse(url).ok()?.host_str().map(str::to_owned)
@@ -163,6 +163,10 @@ pub struct Listing {
     seen: HashSet<String>,
     pub pages: u64,
     pub total: Option<u64>,
+    /// The portal shows fewer jobs than it states. Such a list proves no removal.
+    pub partial: bool,
+    /// Rows that repeat another row of the same list.
+    pub repeated: u64,
 }
 impl Listing {
     /// An empty or overlapping page means this is not one clean snapshot of the board.
@@ -186,9 +190,9 @@ impl Listing {
         Ok(())
     }
     pub fn finish(self) -> Result<Self> {
-        if let Some(n) = self.total {
+        if let Some(n) = self.total.filter(|_| !self.partial) {
             ensure!(
-                n == self.jobs.len() as u64,
+                n == self.jobs.len() as u64 + self.repeated,
                 "partial board: {} of {n} postings",
                 self.jobs.len()
             );
@@ -682,7 +686,7 @@ pub async fn collect<T: Transport>(
     );
     Ok(
         json!({"i":e.i,"time":chrono::Utc::now().to_rfc3339(),"jobs":all.jobs,
-        "board":{"declared_total":all.total,"pages":all.pages}}),
+        "board":{"declared_total":all.total,"pages":all.pages,"partial":all.partial,"repeated":all.repeated}}),
     )
 }
 
@@ -767,7 +771,10 @@ mod tests {
         let (r, calls) = run(18, script, &known).await;
         let v = r.unwrap();
         assert_eq!(v["jobs"].as_array().unwrap().len(), 45);
-        assert_eq!(v["board"], json!({"declared_total":45,"pages":3}));
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":45,"pages":3,"partial":false,"repeated":0})
+        );
         assert_eq!(calls, 4 + unread);
         let j = &v["jobs"][44];
         assert_eq!(j["description"], "<p>Duties</p>");
@@ -851,7 +858,10 @@ mod tests {
         let v = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
         let v = v.unwrap();
         assert_eq!(v["jobs"].as_array().unwrap().len(), 2000);
-        assert_eq!(v["board"], json!({"declared_total":2000,"pages":100}));
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":2000,"pages":100,"partial":false,"repeated":0})
+        );
         // A group that repeats a job of another group is no clean split.
         let mut script = vec![status(404, &[]), first()];
         script.extend(pages(0).chain(pages(990)));

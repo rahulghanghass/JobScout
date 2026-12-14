@@ -59,8 +59,7 @@ fn markup(platform: &str) -> Option<Markup> {
     })
 }
 pub fn known(platform: &str) -> bool {
-    markup(platform).is_some()
-        || ["iCIMS Jibe", "Taleo", "UKG Pro", "BambooHR", "Phenom"].contains(&platform)
+    markup(platform).is_some() || ["iCIMS Jibe", "Taleo", "BambooHR", "Phenom"].contains(&platform)
 }
 
 /// Text a visitor sees, without scripts and styles.
@@ -72,6 +71,17 @@ fn visible(doc: &Html) -> String {
     let words = words.filter_map(|n| n.value().as_text().map(|t| t.to_string()));
     let s = words.collect::<Vec<_>>().join(" ");
     s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+/// SuccessFactors writes "City, State, Country, Postcode", where a country code is never left out.
+/// "+2 more" hides the other places, so without a visible US place nothing is known about them.
+fn country_code(place: &str) -> Option<bool> {
+    let (shown, more) = match place.split_once(" +") {
+        Some((shown, _)) => (shown, true),
+        None => (place, false),
+    };
+    let code = |p: &&str| p.len() == 2 && p.bytes().all(|b| b.is_ascii_uppercase());
+    let us = shown.split(", ").filter(code).last()? == "US";
+    (us || !more).then_some(us)
 }
 /// The number in `{before}1,234{after}`.
 fn number(text: &str, (before, after): (&str, &str)) -> Option<u64> {
@@ -124,23 +134,13 @@ fn html_page(body: &str, board: &str, m: &Markup) -> Result<(Option<u64>, Vec<Jo
     Ok((total, jobs))
 }
 
-pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
-    let mut all = Listing::default();
+/// Read all pages once. Servers of one portal can disagree by a job, so the highest stated total counts.
+async fn read_once<T: Transport>(s: &Session<'_, T>, portal: &str) -> Result<Listing> {
+    let mut one = Listing::default();
     let board = s.e.board.trim_end_matches('/').to_owned();
     let origin = format!("https://{}", host(&board).context("host")?);
-    let mut portal = String::new();
-    if s.e.platform == "Taleo" {
-        let page = expect_ok(s.fetch(&board, None).await?, s.e)?;
-        let page = String::from_utf8_lossy(&page.body).into_owned();
-        portal = page
-            .split("portal=")
-            .skip(1)
-            .map(|x| x.chars().take_while(char::is_ascii_digit).collect())
-            .find(|x: &String| x.len() > 5)
-            .context("Taleo portal number")?;
-    }
     loop {
-        let (n, page) = (all.jobs.len(), all.pages + 1);
+        let (n, page) = (one.jobs.len(), one.pages + 1);
         let (total, jobs) = match s.e.platform.as_str() {
             "iCIMS Jibe" => {
                 let v = s
@@ -157,17 +157,6 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
                     taleo_page(&v, &board)?,
                 )
             }
-            "UKG Pro" => {
-                let body = json!({"opportunitySearch":{"Top":50,"Skip":n,"QueryString":"","Filters":[],
-                    "OrderBy":[{"Value":"postedDateDesc","PropertyName":"PostedDate","Ascending":false}]}});
-                let v = s
-                    .json(
-                        &format!("{board}/JobBoardView/LoadSearchResults"),
-                        Some(&body),
-                    )
-                    .await?;
-                (v["totalCount"].as_u64(), ukg_page(&v, &board)?)
-            }
             "BambooHR" => {
                 let v = s.json(&format!("{board}/list"), None).await?;
                 (
@@ -176,7 +165,14 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
                 )
             }
             "Phenom" => {
-                let r = expect_ok(s.fetch(&format!("{board}?from={n}&s=1"), None).await?, s.e)?;
+                let r = expect_ok(
+                    s.fetch(
+                        &format!("{board}?from={n}&s=1&rk=l-most-recent&sortBy=Most%20recent"),
+                        None,
+                    )
+                    .await?,
+                    s.e,
+                )?;
                 let v = embedded(
                     &String::from_utf8_lossy(&r.body),
                     "\"eagerLoadRefineSearch\":",
@@ -189,32 +185,77 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
             other => {
                 let m = markup(other).context("no adapter for this platform")?;
                 let mut u = Url::parse(&s.e.board)?;
-                u.set_query(Some((m.query)(&all)).filter(|q| !q.is_empty()).as_deref());
+                u.set_query(Some((m.query)(&one)).filter(|q| !q.is_empty()).as_deref());
                 let r = expect_ok(s.fetch(u.as_str(), None).await?, s.e)?;
-                let (total, jobs) = html_page(&String::from_utf8_lossy(&r.body), &s.e.board, &m)?;
+                let (total, mut jobs) =
+                    html_page(&String::from_utf8_lossy(&r.body), &s.e.board, &m)?;
+                if other == "SAP SuccessFactors" {
+                    for j in &mut jobs {
+                        j.explicit_us = country_code(j.location.as_deref().unwrap_or(""));
+                    }
+                }
                 if total.is_none() {
-                    all.add(jobs)?;
-                    break;
+                    one.add(jobs)?;
+                    return Ok(one);
                 }
                 (total, jobs)
             }
         };
         let total = total.context("job total missing")?;
         ensure!(
-            *all.total.get_or_insert(total) == total && total <= boards::MAX_LISTED,
-            "partial board: total changed or above {}",
+            total <= boards::MAX_LISTED,
+            "partial board: above {}",
             boards::MAX_LISTED
         );
-        if total == 0 {
-            all.pages += 1;
-            ensure!(jobs.is_empty(), "jobs listed under a total of zero");
+        let total = total.max(one.total.unwrap_or(0));
+        one.total = Some(total);
+        one.pages += 1;
+        ensure!(
+            jobs.is_empty() == (total == 0) || one.pages > 1,
+            "the first page is empty or disagrees with a total of {total}"
+        );
+        let last = jobs.is_empty();
+        one.jobs.extend(jobs);
+        if last || one.jobs.len() as u64 >= total {
+            return Ok(one);
+        }
+    }
+}
+/// Some portals shuffle jobs between pages, so that one pass repeats some and misses others.
+/// Passes are added up until the number of different jobs equals the stated total. Others list
+/// a few jobs twice: then each pass has as many rows as stated and always the same jobs.
+pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
+    let mut portal = String::new();
+    if s.e.platform == "Taleo" {
+        let page = expect_ok(s.fetch(&s.e.board, None).await?, s.e)?;
+        let page = String::from_utf8_lossy(&page.body).into_owned();
+        portal = page
+            .split("portal=")
+            .skip(1)
+            .map(|x| x.chars().take_while(char::is_ascii_digit).collect())
+            .find(|x: &String| x.len() > 5)
+            .context("Taleo portal number")?;
+    }
+    let partial = s.e.status == PARTIAL;
+    let (mut all, mut seen) = (Listing::default(), HashSet::new());
+    let mut before = HashSet::new();
+    for _ in 0..if partial { 1 } else { 4 } {
+        let one = read_once(s, &portal).await?;
+        (all.total, all.pages) = (all.total.max(one.total), all.pages + one.pages);
+        let ids: HashSet<String> = one.jobs.iter().map(|j| j.posting_id.clone()).collect();
+        if one.total == Some(one.jobs.len() as u64) && ids == before && ids == seen {
+            all.repeated = (one.jobs.len() - ids.len()) as u64;
             break;
         }
-        all.add(jobs)?;
-        if all.jobs.len() as u64 >= total {
+        before = ids;
+        let fresh = one.jobs.into_iter();
+        let fresh = fresh.filter(|j| seen.insert(j.posting_id.clone()));
+        all.jobs.extend(fresh);
+        if all.total.is_none_or(|n| all.jobs.len() as u64 >= n) {
             break;
         }
     }
+    all.partial = partial;
     all.finish()
 }
 fn items<'a>(v: &'a Value, what: &'static str) -> Result<&'a Vec<Value>> {
@@ -306,47 +347,6 @@ fn taleo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
         });
     page.collect()
 }
-fn ukg_page(v: &Value, board: &str) -> Result<Vec<Job>> {
-    let page = items(&v["opportunities"], "opportunities")?
-        .iter()
-        .map(|j| {
-            let id = plain_id(&j["Id"])?;
-            let places: Vec<&Value> = j["Locations"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|l| &l["Address"])
-                .collect();
-            let name = |a: &&Value| {
-                join([
-                    a["City"].clone(),
-                    a["State"]["Name"].clone(),
-                    a["Country"]["Name"].clone(),
-                ])
-            };
-            Ok(Job {
-                title: val(&j["Title"]),
-                location: Some(
-                    places
-                        .iter()
-                        .filter_map(name)
-                        .collect::<Vec<_>>()
-                        .join("; "),
-                ),
-                explicit_us: (!places.is_empty())
-                    .then(|| places.iter().any(|a| a["Country"]["Code"] == "USA")),
-                requisition: opt(&j["RequisitionNumber"]),
-                detail: format!("{board}/OpportunityDetail?opportunityId={id}"),
-                employment_type: j["FullTime"]
-                    .as_bool()
-                    .map(|f| if f { "Full time" } else { "Part time" }.to_owned()),
-                dates: date("ukg.PostedDate", &j["PostedDate"]),
-                posting_id: id,
-                ..Job::default()
-            })
-        });
-    page.collect()
-}
 fn bamboo_page(v: &Value, board: &str) -> Result<Vec<Job>> {
     let page = items(v, "result")?.iter().map(|j| {
         let id = plain_id(&j["id"])?;
@@ -420,11 +420,6 @@ pub async fn detail<T: Transport>(s: &Session<'_, T>, j: &mut Job) -> Result<()>
             j.description = Some(taleo_description(&html)?);
             Ok(())
         }
-        "UKG Pro" => {
-            let v = embedded(&html, "CandidateOpportunityDetail(")?;
-            j.description = Some(opt(&v["Description"]).context("Description")?);
-            Ok(())
-        }
         "SAP SuccessFactors" => successfactors_detail(&html, j),
         "Avature" => avature_detail(&html, j),
         // Phenom prints the current date as datePosted, so only the list date is kept.
@@ -462,7 +457,11 @@ pub fn json_ld(html: &str, date_field: &str, j: &mut Job) -> Result<Value> {
         .collect();
     let name = |a: &Value| {
         let parts = ["addressLocality", "addressRegion", "addressCountry"].map(|k| a[k].clone());
-        join(parts.into_iter().filter(|x| x != "UNAVAILABLE"))
+        join(
+            parts
+                .into_iter()
+                .filter(|x| x != "UNAVAILABLE" && x != "None"),
+        )
     };
     if !places.is_empty() {
         j.location = Some(
@@ -477,7 +476,7 @@ pub fn json_ld(html: &str, date_field: &str, j: &mut Job) -> Result<Value> {
         };
         j.explicit_us = places
             .iter()
-            .any(|a| a["addressCountry"].is_string())
+            .any(|a| a["addressCountry"].as_str().is_some_and(|c| c != "None"))
             .then(|| places.iter().any(us));
     }
     if let Some(kind) = join(many(&v["employmentType"])) {
@@ -606,6 +605,27 @@ mod tests {
 "jobLocation":{"address":{"addressLocality":"Duarte","addressRegion":"CA","addressCountry":"US"}}}</script>"#;
 
     #[test]
+    fn country_codes_and_missing_countries() {
+        for (place, us) in [
+            ("Skokie, IL, US, 60076", Some(true)),
+            ("Rajpura, PB, IN, 140401", Some(false)),
+            ("PL, 80-309", Some(false)),
+            ("Skokie, IL, US +1 more…", Some(true)),
+            ("MX +1 more…", None),
+            ("", None),
+        ] {
+            assert_eq!(country_code(place), us, "{place}");
+        }
+        // Trakstar prints Python's "None" for an address it does not have.
+        let page = LD.replace(r#""US""#, r#""None""#);
+        let mut j = Job::default();
+        json_ld(&page, "", &mut j).unwrap();
+        assert_eq!(
+            (j.explicit_us, j.location.as_deref()),
+            (None, Some("Duarte, CA"))
+        );
+    }
+    #[test]
     fn totals_are_read_from_visible_text_only() {
         let of = ("of ", " results");
         assert_eq!(number("1-20 of 1,749 results", of), Some(1749));
@@ -668,6 +688,39 @@ mod tests {
         assert!(error(read(70, vec![html("maintenance")]).await).contains("portal number"));
     }
     #[tokio::test]
+    async fn a_partial_employer_is_stored_as_a_partial_list() {
+        let page = |ids: &[&str]| {
+            let rows: Vec<Value> = ids
+                .iter()
+                .map(|id| json!({"contestNo":id,"locationsColumns":[1],"column":["T","[\"Hall\"]","Dec 11, 2026"]}))
+                .collect();
+            ok(&json!({"pagingData":{"totalCount":3},"requisitionList":rows}))
+        };
+        let detail = || {
+            html("api.fillList('requisitionDescriptionInterface', 'descRequisition', ['!*!%3Cp%3Ex%3C/p%3E']);")
+        };
+        let script = || {
+            let start = vec![status(404, &[]), html("portal=8116760768")];
+            let pages = vec![page(&["P1"]), page(&["P2"]), page(&[]), detail(), detail()];
+            Mock::new(start.into_iter().chain(pages).collect())
+        };
+        let (g, none) = (gate(Duration::from_millis(1)), HashSet::new());
+        let mut e = employer(60);
+        let v = boards::collect(&script(), &e, &g, FAST, &none, 200, None).await;
+        let v = v.unwrap();
+        assert_eq!(
+            v["board"],
+            json!({"declared_total":3,"pages":3,"partial":true,"repeated":0})
+        );
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 2);
+        // The same answers are an error for an employer whose whole board is expected.
+        e.status = FULL.into();
+        let mut replies = vec![status(404, &[]), html("portal=8116760768")];
+        replies.extend((0..4).flat_map(|_| [page(&["P1"]), page(&["P2"]), page(&[])]));
+        let r = boards::collect(&Mock::new(replies), &e, &g, FAST, &none, 200, None).await;
+        assert!(format!("{:#}", r.unwrap_err()).contains("partial board: 2 of 3"));
+    }
+    #[tokio::test]
     async fn successfactors_list_and_microdata() {
         let row = |id: u32| {
             format!(
@@ -703,7 +756,12 @@ mod tests {
         );
         assert_eq!(jobs[0]["description"], "<p>Do</p>");
         assert_eq!(jobs[0]["dates"][0][0], "successfactors.datePosted");
-        assert!(error(read(4, vec![page(1), page(1)]).await).contains("repeated"));
+        // A portal that shuffles its pages needs a second pass. One that never shows a job is partial.
+        let shuffled = vec![page(1), page(1), page(2), page(2), detail(), detail()];
+        assert_eq!(read(4, shuffled).await.unwrap().len(), 2);
+        // Twice the same rows: the portal lists job 1 twice and hides nothing.
+        let double = vec![page(1), page(1), page(1), page(1), detail()];
+        assert_eq!(read(4, double).await.unwrap().len(), 1);
     }
     #[tokio::test]
     async fn html_boards_with_structured_details() {
@@ -803,26 +861,6 @@ mod tests {
         assert_eq!(
             (j.location.as_deref(), j.explicit_us),
             (Some("Dallas, Texas, United States"), Some(true))
-        );
-        let list = ok(
-            &json!({"totalCount":1,"opportunities":[{"Id":"a-1","Title":"Lead","FullTime":true,"PostedDate":"2026-12-11T15:01:27.073Z",
-            "Locations":[{"Address":{"City":"Decatur","State":{"Name":"Alabama"},"Country":{"Code":"USA","Name":"United States"}}}]}]}),
-        );
-        let jobs = read(
-            67,
-            vec![
-                list,
-                html(r#"new US.CandidateOpportunityDetail({"Description":"<p>y</p>"}, 1);"#),
-            ],
-        )
-        .await
-        .unwrap();
-        assert_eq!(
-            (&jobs[0]["description"], &jobs[0]["location"]),
-            (
-                &json!("<p>y</p>"),
-                &json!("Decatur, Alabama, United States")
-            )
         );
     }
     #[test]

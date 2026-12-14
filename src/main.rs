@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::SqlitePool;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     env, fmt,
     future::Future,
     process::{Output, Stdio},
@@ -627,7 +627,8 @@ async fn collect<T: Transport>(
         Outcome::Quarantined(why) => bail!("employer {}: snapshot quarantined: {why}", e.i),
     }
 }
-/// Collect the given employers, at most three at a time.
+/// Collect the given employers, one at a time per platform and up to six platforms at once,
+/// so that a platform with many employers does not hold up the others.
 /// Returns the failing employer IDs with their errors.
 async fn collect_all<T: Transport>(
     pool: &SqlitePool,
@@ -638,21 +639,29 @@ async fn collect_all<T: Transport>(
     policy: RetryPolicy,
     known: &HashSet<(i64, String)>,
 ) -> Vec<(i64, String)> {
-    let tasks = cfg.iter().map(|e| async move {
-        let result = match e.domain().ok().and_then(|h| gates.get(&h)) {
-            Some(g) => collect(pool, t, e, g, run, policy, known).await,
-            None => Err(anyhow::anyhow!("employer {}: no rate gate for host", e.i)),
-        };
-        result.err().map(|err| {
-            error!(i = e.i, error = %format!("{err:#}"), "collection failed");
-            (e.i, format!("{err:#}"))
-        })
+    let mut platforms = BTreeMap::<String, Vec<&Employer>>::new();
+    for e in cfg {
+        platforms
+            .entry(e.domain().unwrap_or_default())
+            .or_default()
+            .push(e);
+    }
+    let tasks = platforms.into_iter().map(|(host, employers)| async move {
+        let mut failed = Vec::new();
+        for e in employers {
+            let result = match gates.get(&host) {
+                Some(g) => collect(pool, t, e, g, run, policy, known).await,
+                None => Err(anyhow::anyhow!("employer {}: no rate gate for host", e.i)),
+            };
+            if let Err(err) = result {
+                error!(i = e.i, error = %format!("{err:#}"), "collection failed");
+                failed.push((e.i, format!("{err:#}")));
+            }
+        }
+        failed
     });
-    let mut failures: Vec<(i64, String)> = stream::iter(tasks)
-        .buffer_unordered(3)
-        .filter_map(|x| async move { x })
-        .collect()
-        .await;
+    let failures: Vec<_> = stream::iter(tasks).buffer_unordered(6).collect().await;
+    let mut failures = failures.concat();
     failures.sort();
     failures
 }
@@ -694,7 +703,7 @@ fn load_config(file: &[u8]) -> Result<Vec<Employer>> {
                 let mut urls = [&e.feed, &e.board, &e.sample].into_iter();
                 let readable = match e.status.as_str() {
                     FULL => !e.feed.is_empty() || boards::supported(e),
-                    PARTIAL => !e.sample.is_empty(),
+                    PARTIAL => !e.sample.is_empty() || boards::supported(e),
                     _ => true,
                 };
                 readable && urls.all(|u| u.is_empty() || u.starts_with("https://"))
@@ -838,7 +847,8 @@ async fn main() -> Result<()> {
             .iter()
             .filter(|e| only.as_ref().is_none_or(|ids| ids.contains(&e.i)))
             .filter(|e| match e.status.as_str() {
-                FULL => !e.feed.is_empty() || flag("--boards"),
+                FULL | PARTIAL if boards::supported(e) => flag("--boards"),
+                FULL => true,
                 PARTIAL => flag("--browser"),
                 _ => false,
             })

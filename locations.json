@@ -3,5 +3,12 @@
  {"i": 80, "name": "Chicago Warehouse", "place": "10601 Franklin Avenue, Franklin Park, IL 60131", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
  {"i": 80, "name": "Dallas Warehouse", "place": "2900 S Valley Pkwy, Lewisville, TX 75067", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
  {"i": 80, "name": "Phillipsburg Warehouse", "place": "3000 Rand Boulevard, Phillipsburg, NJ 08865", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
- {"i": 80, "name": "San Bernardino Warehouse", "place": "2615 East Third Street, San Bernardino, CA 92408", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"}
+ {"i": 80, "name": "San Bernardino Warehouse", "place": "2615 East Third Street, San Bernardino, CA 92408", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
+ {"i": 70, "name": "Dallas-*", "place": "Dallas ISD, which covers Dallas and neighboring Texas cities", "country": "US", "evidence": "https://www.dallasisd.org/careers/welcome", "verified": "2026-12-13"},
+ {"i": 81, "name": "North/Northwest Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 81, "name": "West Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 81, "name": "Southwest Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 81, "name": "Central-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 81, "name": "South Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 81, "name": "Far South Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"}
 ]

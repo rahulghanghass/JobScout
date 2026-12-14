@@ -21,7 +21,7 @@ def validate_config(items):
         if (c['seconds']<3 or c['status'] not in STATUS or any(urlsplit(u).scheme!='https' for u in urls)
                 or c['feed'] and urlsplit(c['feed']).hostname not in ('boards-api.greenhouse.io','api.lever.co')):
             raise ValueError(f"Unexpected route, status or request interval for employer {c['i']}")
-        if c['status']==STATUS[0] and not (c['feed'] or c['board']) or c['status']==STATUS[1] and not c['sample']:
+        if c['status']==STATUS[0] and not (c['feed'] or c['board']) or c['status']==STATUS[1] and not (c['board'] or c['sample']):
             raise ValueError(f"Employer {c['i']} has no source for its status")
     return {c['i']:c for c in items}
 cfg=validate_config(read("employers.json"))
@@ -142,23 +142,26 @@ def apply_batch(d,s):
     stamp=end.isoformat()
     board=s.get('board')
     full=bool(c['feed'] or board)
+    # A list the portal shows only in part adds jobs but is no evidence that one has gone.
+    partial=bool(board and board.get('partial'))
+    if partial and c['status']!=STATUS[1]:raise ValueError('partial list from a full-board employer')
     rows=s['jobs'] if full else [browser_job(s)]
     # Only a portal that states a total of zero has an empty board.
     if not rows and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
-    if board and board.get('declared_total') not in (None,len(rows)):raise ValueError('partial board')
+    if board and not partial and board.get('declared_total') not in (None,len(rows)+board.get('repeated',0)):raise ValueError('partial board')
     with d:
         d.execute("BEGIN IMMEDIATE")
         if d.execute("select 1 from runs where i=? and observed=?",(i,stamp)).fetchone():return
         last=d.execute("select max(observed) from runs where i=?",(i,)).fetchone()[0]
         if last and stamp<=last:raise ValueError('out of order')
         # A single-page probe is no baseline for a later whole-board scan.
-        scope='board' if full else 'detail'
+        scope='partial' if partial else 'board' if full else 'detail'
         prev=d.execute("select max(observed) from runs where i=? and scope=?",(i,scope)).fetchone()[0]
         old={x['pid']:dict(x) for x in d.execute("select * from jobs where i=?",(i,))}
         tracked={k:v for k,v in old.items() if not full or v['status']!='detail only'}
         if board:
             d.execute("insert into board_scans values(?,?,?,?,?,?,'[]','[]')",(i,stamp,
-                'complete_board_count_matched' if board.get('declared_total') is not None else 'complete_board_pages_matched',
+                'partial_list' if partial else 'complete_board_count_matched' if board.get('declared_total') is not None else 'complete_board_pages_matched',
                 board.get('declared_total'),board.get('pages'),len(rows)))
         seen=set()
         batch={x['posting_id'] for x in rows}
@@ -233,7 +236,7 @@ def apply_batch(d,s):
             # The jobs row holds the current content, so the log keeps only what an event replaced.
             was=json.dumps(dict(previous=list(islice(prior.values(),len(fields))))) if prior and event not in ('existing','baseline') else None
             d.execute("insert into events values(?,?,?,?,?)",(i,pid,stamp,event,was))
-        if full:
+        if full and not partial:
             current={k for k,v in tracked.items() if v['status']!='removed'}
             accepted=os.getenv('SCOUT_ACCEPT_LOSS')==str(i)
             if len(current)>=10 and len(current-seen)>len(current)*0.30 and not accepted:
@@ -248,7 +251,7 @@ def apply_batch(d,s):
         d.execute("insert into runs values(?,?,?,?)",(i,stamp,scope,len(rows)))
 
 def latest(d):
-    return clock(d.execute("select max(observed) from runs where scope='board'").fetchone()[0])
+    return clock(d.execute("select max(observed) from runs where scope<>'detail'").fetchone()[0])
 def recent_rows(d,end):
     """US postings published inside the calendar window, one per requisition and title."""
     used=set()
