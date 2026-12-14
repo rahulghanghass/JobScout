@@ -265,24 +265,44 @@ async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
                 }
             }
         }
-        _ => loop {
-            let mut u = Url::parse(&s.e.board)?;
-            u.query_pairs_mut()
-                .append_pair("in_iframe", "1")
-                .append_pair("pr", &all.pages.to_string());
-            let r = expect_ok(s.fetch(u.as_str(), None).await?, s.e)?;
-            let (page, of, jobs) = icims_page(&String::from_utf8_lossy(&r.body), &s.e.board)?;
-            ensure!(
-                page == all.pages + 1 && of <= 500,
-                "partial board: iCIMS page {page} of {of}"
-            );
-            all.add(jobs)?;
-            if page == of {
-                break;
+        _ => {
+            all.total = icims_total(s).await?;
+            loop {
+                let mut u = Url::parse(&s.e.board)?;
+                u.query_pairs_mut()
+                    .append_pair("in_iframe", "1")
+                    .append_pair("pr", &all.pages.to_string());
+                let r = expect_ok(s.fetch(u.as_str(), None).await?, s.e)?;
+                let (page, of, jobs) = icims_page(&String::from_utf8_lossy(&r.body), &s.e.board)?;
+                ensure!(
+                    page == all.pages + 1 && of <= 500,
+                    "partial board: iCIMS page {page} of {of}"
+                );
+                all.add(jobs)?;
+                if page == of {
+                    break;
+                }
             }
-        },
+        }
     }
     all.finish()
+}
+/// iCIMS pages state no job count. The sitemap named in robots.txt gives an independent one.
+async fn icims_total<T: Transport>(s: &Session<'_, T>) -> Result<Option<u64>> {
+    let url = Url::parse(&s.e.board)?.join("/sitemap.xml")?;
+    let r = s.fetch(url.as_str(), None).await?;
+    if [404, 410].contains(&r.status) {
+        return Ok(None);
+    }
+    let body = String::from_utf8_lossy(&expect_ok(r, s.e)?.body).into_owned();
+    let ids: HashSet<&str> = body
+        .split("/jobs/")
+        .skip(1)
+        .filter_map(|x| x.split_once('/'))
+        .map(|(id, _)| id)
+        .filter(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+        .collect();
+    Ok(Some(ids.len() as u64))
 }
 fn workday_page(v: &Value, public: &str) -> Result<Vec<Job>> {
     let items = v["jobPostings"].as_array().context("jobPostings")?;
@@ -441,7 +461,7 @@ fn oracle_detail(v: &Value, j: &mut Job) -> Result<()> {
             .text()
             .all(|t| t.trim().is_empty())
         {
-            parts.push(format!("<h3>{name}</h3>{body}"));
+            parts.push(format!("<h3>{name}</h3>\n{body}"));
         }
     }
     j.description = Some(parts.join("\n"));
@@ -715,7 +735,7 @@ mod tests {
             (&a["explicit_us"], &b["explicit_us"]),
             (&json!(true), &json!(false))
         );
-        assert_eq!(a["description"], "Duties\n<h3>Qualifications</h3>Degree");
+        assert_eq!(a["description"], "Duties\n<h3>Qualifications</h3>\nDegree");
         assert!(a["first_published"].is_null());
         assert!(a["detail"]
             .as_str()
@@ -738,6 +758,13 @@ mod tests {
 <a href="https://careers-springswindowfashions.icims.com/jobs/{id}/a/job?in_iframe=1"><span>Title</span><h3> Product  Manager</h3></a></div></li></ul>"#
             ))
         };
+        let sitemap = |ids: &[u32]| {
+            let locs: String = ids
+                .iter()
+                .map(|n| format!("<loc>https://x.invalid/jobs/{n}/a/job</loc>"))
+                .collect();
+            html(&format!("<loc>https://x.invalid/jobs/intro</loc>{locs}"))
+        };
         let detail = || {
             html(
                 r#"<script type="application/ld+json">{"@type":"JobPosting","description":"<p>D</p>","datePosted":"2026-12-11T05:00:00.000Z","employmentType":"FULL_TIME","jobLocation":[{"address":{"addressCountry":"US","addressRegion":"WI","addressLocality":"MIDDLETON"}}]}</script>
@@ -746,6 +773,7 @@ mod tests {
         };
         let script = vec![
             status(404, &[]),
+            sitemap(&[1, 2]),
             page(1, 2, 1),
             page(2, 2, 2),
             detail(),
@@ -771,12 +799,13 @@ mod tests {
             "midnight datePosted is a date, not a clock"
         );
         // The site answering page 1 again must not pass as page 2.
-        let again = vec![status(404, &[]), page(1, 2, 1), page(1, 2, 1)];
+        let gone = || status(404, &[]);
+        let again = vec![gone(), gone(), page(1, 2, 1), page(1, 2, 1)];
         assert!(msg(run(61, again, &[]).await.0).contains("page 1 of 2"));
-        let blocked = vec![
-            status(404, &[]),
-            html("<title>Verify you are human</title>"),
-        ];
+        // The pages agree with each other, but the sitemap knows one more job.
+        let short = vec![gone(), sitemap(&[1, 2]), page(1, 1, 1)];
+        assert!(msg(run(61, short, &[]).await.0).contains("1 of 2 postings"));
+        let blocked = vec![gone(), gone(), html("<title>Verify you are human</title>")];
         assert!(msg(run(61, blocked, &[]).await.0).contains("marker missing"));
     }
 }

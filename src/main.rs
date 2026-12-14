@@ -437,6 +437,12 @@ async fn finish(child: Child, limit: Duration, what: &str) -> Result<Output> {
         Err(_) => bail!("{what} timed out after {} s", limit.as_secs_f32()),
     }
 }
+/// The final stderr line names the error; the traceback above it is noise.
+fn last_line(stderr: &[u8]) -> String {
+    let s = String::from_utf8_lossy(stderr);
+    let line = s.trim().lines().last().unwrap_or("");
+    line.chars().take(500).collect()
+}
 async fn init_queue(pool: &SqlitePool) -> Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS queue(k TEXT PRIMARY KEY,payload TEXT,done INTEGER)")
         .execute(pool)
@@ -487,15 +493,7 @@ async fn commit(pool: &SqlitePool, key: &str, payload: &str) -> Result<Outcome> 
     let _ = timeout(HISTORY_LIMIT, writer.write_all(payload.as_bytes())).await;
     drop(writer);
     let out = finish(p, HISTORY_LIMIT, "history writer").await?;
-    let err = String::from_utf8_lossy(&out.stderr);
-    let tail: String = err
-        .trim()
-        .lines()
-        .last()
-        .unwrap_or("")
-        .chars()
-        .take(500)
-        .collect();
+    let tail = last_line(&out.stderr);
     match out.status.code() {
         Some(0) => {
             sqlx::query("UPDATE queue SET done=1,payload='' WHERE k=?")
@@ -555,7 +553,7 @@ async fn collect<T: Transport>(
             out.status.success(),
             "employer {}: browser failed: {}",
             e.i,
-            String::from_utf8_lossy(&out.stderr)
+            last_line(&out.stderr)
         );
         serde_json::from_slice::<Value>(&out.stdout)
             .with_context(|| format!("employer {}: browser output", e.i))?

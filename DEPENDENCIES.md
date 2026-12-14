@@ -27,4 +27,8 @@ The offline demo requires Windows and a local Python 3.11+ distribution includin
     - `xlsxwriter==3.2.9`
   - Playwright Chromium headless bundle (`python -m playwright install chromium`).
 
+## Known advisories (checked 2026-12-13)
+
+`chrono` and `fxhash` are unmaintained. The bundled SQLite 3.46.0 has a local-only issue with WAL files, which JobScout does not use. See `audit/SECURITY_REVIEW.md`.
+
 For fully air-gapped Rust builds after initial setup, run `cargo vendor --locked vendor`, configure `.cargo/config.toml` to point `crates-io` at `vendor`, and build with `cargo build --release --offline --locked`.

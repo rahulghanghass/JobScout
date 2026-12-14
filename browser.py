@@ -240,7 +240,7 @@ def run_browser(employer_id):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        b = p.chromium.launch(chromium_sandbox=True)
         try:
             page = b.new_page()
             install_robots_guard(page, c["sample"], policy)

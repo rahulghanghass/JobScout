@@ -3,12 +3,12 @@ from pathlib import Path
 import zipfile,hashlib,os
 os.chdir(Path(__file__).resolve().parent)
 files=[Path(x) for x in """START_HERE.md STATUS.md AI_HANDOFF.md DEPENDENCIES.md README.md
-Install.cmd Setup.ps1 JobScout.cmd jobscout.py package.py Cargo.toml src/main.rs
+Install.cmd Setup.ps1 JobScout.cmd jobscout.py package.py Cargo.toml src/main.rs src/boards.rs
 requirements.txt offline.txt history.py legacy.py browser.py reference.py compare.py
 test_pipeline.py test_scout.py report.py employers.json first.json evidence.json
 history.sqlite Pilot_results.xlsx benchmark.json http.json""".split()]
 if Path('Cargo.lock').exists():files.append(Path('Cargo.lock'))
-for pattern in ('wheels/*.whl','research/*.xlsx','research/legacy/*.py','research/legacy/*.md','research/legacy/*.json'):
+for pattern in ('wheels/*.whl','research/*.xlsx','research/legacy/*.py','research/legacy/*.md','research/legacy/*.json','audit/*.md'):
     files.extend(sorted(Path('.').glob(pattern)))
 manifest=Path('SHA256SUMS.txt')
 manifest.write_text(''.join(hashlib.sha256(f.read_bytes()).hexdigest()+'  '+f.as_posix()+'\n' for f in files),encoding='utf8')

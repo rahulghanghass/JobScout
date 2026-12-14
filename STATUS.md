@@ -1,5 +1,17 @@
 # Evidence and limitations | 2026-12-13
 
+## Current status after the audit
+
+Ready for a limited supervised pilot. Details are in `audit/AUDIT_REPORT.md` and `audit/PRODUCTION_READINESS.md`.
+
+- 26 Rust and 29 Python tests pass.
+- Ten employers are read as whole boards: 80, 63, 18, 8, 31, 61, 13, 30, 68 and 89. Ten more are checked on one known page. Employers 25, 66 and 85 refused access.
+- 4,044 jobs from whole boards are stored in the live history, 438 of them in the US sheet.
+- No job met the strict 24-hour rule.
+- All live evidence comes from one day.
+
+Everything below was written before the audit. Where it differs, the audit is correct. In particular, two-page discovery, the 19 and 16 test counts, and the refusals by employers 13, 30 and 89 are out of date.
+
 ## Validated locally and live (2026-12-13)
 
 ### Toolchain and automated test suites

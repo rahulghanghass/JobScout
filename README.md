@@ -14,6 +14,8 @@ This package contains the Rust collector source, a working Python reference and 
 * The page tests checked previously identified titles and identifiers against rendered text or URL. Employer attribution and normalized locations use earlier workbook context. No fresh full-board enumeration for these samples. Some links are login or pre-application routes. Page text can include menus, repeated text, iframe accessibility formatting and placeholders. Group sites, CBRE general interest language and unclear geography are flagged. Date labels without evidence of an original publication are retained verbatim. The 40 Global Partners Workday links represent two consecutive pages out of 1,832 advertised results. Only links are retained for pagination, with no exact initial page times. They are not 40 confirmed openings for Global GP.
 * On `2026-12-13`, the Rust primary engine (`rustc 1.100.1`, `Cargo.lock` included) compiled cleanly, passed `19` unit/async transport and queue tests plus `clippy -D warnings`, achieved 100% field parity (`241` shared IDs, `0` diffs across all `10` fields) against Python in both offline replay (`0.0538s` / `15.90 MiB` Rust vs `0.2245s` / `36.43 MiB` Python) and live HTTP retrieval (`0.9145s` / `26.21 MiB` Rust with SQLite persistence vs `1.049s` / `38.16 MiB` Python fetch-only), and passed forced post-commit crash recovery and invalid-payload quarantine tests. Fifteen of the 21 browser-configured portals (including generalized 2-page discovery on Workday `18`, Oracle `8` & `68`, and classic iCIMS `31` & `61` yielding `201` candidate links) succeeded live under Playwright, while 6 portals (`13, 25, 30, 66, 85, 89`) halted cleanly at `robots.txt`, WAF, HTTP `403`, or HTTP `429` restrictions. See `STATUS.md` for full evidence and remaining limitations; unattended multi-day production readiness is not claimed.
 
+* After that run, an audit replaced two-page discovery with full board reading and corrected 21 defects. See the audit folder. Its results replace the test counts, timings and portal results in the previous item.
+
 ## Low-level commands for developers
 
 Extract to a writable folder and open PowerShell there. Use Python 3.11+ and, for the Rust path, current stable Rust with Cargo and a native linker/C compiler for SQLite. The Python replay and tests use the standard library. Excel needs XlsxWriter. Install Playwright and its browser only for authorized browser probes.
@@ -23,20 +25,24 @@ Extract to a writable folder and open PowerShell there. Use Python 3.11+ and, fo
     $env:PYTHONUTF8 = "1"
     & $env:PYTHON -m pip install -r requirements.txt
     & $env:PYTHON -m unittest -v
+    New-Item -ItemType Directory -Force runs\dev | Out-Null
+    $env:SCOUT_DB = "$PWD\runs\dev\history.sqlite"
+    $env:SCOUT_QUEUE = "$PWD\runs\dev\checkpoints.db"
+    $env:SCOUT_REPORT = "$PWD\runs\dev\results.xlsx"
     & $env:PYTHON history.py replay
     & $env:PYTHON report.py
     cargo test
     cargo build --release
     & $env:PYTHON compare.py
 
-The supported Windows launcher in START_HERE.md writes into runs instead. Direct scripts below can update supplied artifacts. Use a scratch copy. The supplied history.sqlite already includes the captured observations. Replay is idempotent at the same timestamps. To build an isolated copy, set $env:SCOUT_DB to a new filename before replay. For production validation start a fresh database in a separate extracted folder to avoid mixing old captures and new observations. Never switch databases while queue records are pending. Use the same working directory for all commands.
+The supported Windows launcher in START_HERE.md writes into runs instead. Every command that opens a history database needs SCOUT_DB, so the supplied history.sqlite cannot be changed by accident. compare.py writes benchmark.json unless SCOUT_METRICS is set. The supplied history.sqlite already includes the captured observations. Replay is idempotent at the same timestamps. For production validation start a fresh database in a separate extracted folder to avoid mixing old captures and new observations. Never switch databases while queue records are pending. Use the same working directory for all commands.
 
     $run = (Get-Date).ToUniversalTime().ToString("yyyyMMdd-HHmmss")
-    .\target\release\scout.exe collect $run 2> collection.jsonl
+    .\target\release\scout.exe collect $run --boards 2> collection.jsonl
     & $env:PYTHON history.py strict
     & $env:PYTHON report.py
 
-Reuse the identical run ID on interruption. Use a fresh ID for each new collection. Run one collector at a time. The default contacts only the two configured public feeds. For the independent Python fallback run the following instead of the Rust collection.
+Reuse the identical run ID on interruption. Use a fresh ID for each new collection. Run one collector at a time. Without --boards the collector contacts only the two configured public feeds. For the independent Python fallback run the following instead of the Rust collection.
 
     & $env:PYTHON reference.py
 
@@ -53,7 +59,17 @@ Only use where browser automation is permitted. Do not use a browser to work aro
     & $env:PYTHON -m playwright install chromium
     & $env:PYTHON browser.py 18
 
-`browser.py` checks `<origin>/robots.txt` (including wildcard `Allow`/`Disallow` and `Crawl-delay`) before launching Chromium, aborts any disallowed subrequests on the target host, resolves CSP-restricted `*.icims.com` iframes, separates raw DOM headings/affiliation evidence (`extracted`) from inherited configuration labels, and performs bounded discovery (up to 2 non-overlapping pages with SHA-256 page signatures, explicit declared totals, posting keys and source status in `board_scans` and `candidates`) on Workday, Oracle Recruiting Cloud and iCIMS. Partial scans never trigger removal logic. Do not run `--browser` across all 21 portals indiscriminately because `i=66` (`jobs.missouristate.edu`) disallows `/` in `robots.txt` and several portals rate-limit or challenge automated requests (see `STATUS.md`).
+`browser.py` reads one known job page per portal. It checks robots.txt before launching Chromium, blocks disallowed subrequests on the target host and never removes jobs.
+
+## Full boards
+
+`--boards` reads every posting on the configured Workday, Oracle Recruiting Cloud and classic iCIMS sites (employers 8, 13, 18, 30, 31, 61, 68 and 89) without a browser. `src/boards.rs` requests the same public JSON or HTML that each portal's search page loads.
+
+* robots.txt is read first. A refusal, a disallowed path or a 403 or 429 stops that employer.
+* A scan is accepted only when the number of unique postings equals the declared total. For iCIMS the total comes from the sitemap named in robots.txt, or from its numbered pages when there is no sitemap. Empty pages, repeated postings, a changed total and Workday's 2,000 count cap are errors. Nothing is written for a failed scan.
+* Descriptions are requested one at a time, at most 200 per employer and run. Stored descriptions are skipped, except that one seventh of them is read again each day to notice edits. A refused description request stops further requests but keeps the complete listing.
+* Boards whose employer match is under review (13, 30, 68 and 89) are listed without descriptions and stay out of the US and strict sheets.
+* Source dates on these portals are stored as labels. They are not documented as first publication times, so these jobs never enter the strict 24-hour list.
 
 ## State and recovery
 
@@ -62,7 +78,7 @@ Rust runs up to three employers concurrently with a shared Reqwest pool and Gove
 SQLx checkpoints a normalized employer batch in `checkpoints.db` before Python writes `history.sqlite`, while holding an exclusive OS lock on `checkpoints.db.lock` to reject overlapping runs and enforcing a `25 MiB` HTTP body cap. The bridge uses JSON over stdin, not shell interpolation. Pending batches are retried on startup. An interrupted pre-checkpoint fetch must be repeated. Completed employer keys skip repeat fetches on resume. A crash after history commit but before checkpoint completion is safe because `(employer, observation time)` is unique in `runs` and idempotently acknowledged on replay. If `history.py stdin` rejects a snapshot (`exit 3`, e.g. empty, malformed or `>30%` depleted), Rust atomically archives the full payload and reason into `quarantine(k, payload, reason, at)`, marks `done=2` in `queue` without causing false removals, fails the offending run with the employer ID, and leaves subsequent new run IDs unblocked. Transient writer failures (`exit != 0, 3`) remain `done=0` for retry. No mid-page checkpointing.
 
 * runs records successful board or detail observations. jobs holds the current per-posting state. events holds new versions on change and lightweight entries for unchanged or missing posts. vacancies groups active_us by employer plus requisition, falling back to posting ID. Multiple locations and shared IDs retain independent histories. candidates is a separate partial-link ledger.
-* Baseline rows never count as new. A different posting on a known requisition or a removed ID returning is a possible repost. Two consecutive accepted board misses are required for removal. Empty, duplicate, invalid, total-mismatched and unusually depleted snapshots are rejected. Large-loss protection triggers above 30 percent for boards with at least ten tracked IDs. Lever has no count guarantee. Removal means absent from the feed, not confirmed filled. Detail-only probes cannot remove jobs. Page formatting can create apparent modifications.
+* Baseline rows never count as new. A removed ID returning is a possible repost. Removal needs two consecutive accepted board misses and at least 24 hours since the job was last seen. A new posting on a known requisition is a possible repost only when the title repeats or an earlier posting of that requisition has gone. Empty, duplicate, invalid, total-mismatched and unusually depleted snapshots are rejected. Large-loss protection triggers above 30 percent for boards with at least ten tracked IDs. After checking the portal yourself, set SCOUT_ACCEPT_LOSS to the employer ID for one run to accept a real drop. Lever has no count guarantee. Removal means absent from the feed, not confirmed filled. Detail-only probes cannot remove jobs. Page formatting can create apparent modifications.
 * Only timezone-aware, nonfuture Greenhouse first_published values enter strict time checks. Date-only values can be classified separately and never pass. A changed original timestamp is held for review. Updates, creation, detection and observation are separate. Event status and date reliability are distinct columns. A newly observed item with a published time retains the stronger publication evidence. The original time is still available when a record is modified. The time window is open at the lower bound and closed at the end.
 * Back up the data before changing configuration. Do not reassign IDs. No matching, ranking or application workflow is included.
 

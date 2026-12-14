@@ -179,6 +179,19 @@ class Reports(unittest.TestCase):
         row=lambda s:dict(original=s,us=1,status='listed',review='')
         self.assertTrue(strict(row('2026-10-31T13:00:01-04:00'),end))
         self.assertFalse(strict(row('2026-10-31T13:00:00-04:00'),end))
+    def test_strict_output_keeps_every_title_of_a_requisition(self):
+        import os,subprocess,sys,tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(os.environ,SCOUT_DB=str(Path(tmp)/'h.sqlite'),PYTHONUTF8='1')
+            v=dict(posting_id='a',company='Flexport',title='x',detail='https://example.invalid/a',location='United States',
+                description='d',requisition='r',explicit_us=True,first_published='2026-12-13T09:30:00Z')
+            d=db(env['SCOUT_DB']); apply_batch(d,dict(i=80,time='2026-12-13T10:00:00Z',
+                jobs=[v,dict(v,posting_id='b',title='y'),dict(v,posting_id='c')])); d.close()
+            r=subprocess.run([sys.executable,'history.py','strict','2026-12-13T10:00:00+00:00'],env=env,capture_output=True,text=True)
+            rows=[json.loads(x) for x in r.stdout.splitlines()]
+            self.assertEqual(sorted(x['title'] for x in rows),['x','y'],r.stderr)
+            self.assertEqual(rows[0]['original_eastern'],'2026-12-13T04:30:00-05:00')
     def test_workbook_has_failures_held_rows_and_long_text(self):
         import os,subprocess,sys,tempfile,zipfile
         from pathlib import Path
