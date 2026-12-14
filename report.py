@@ -5,6 +5,7 @@ from contextlib import closing
 from collections import Counter
 from rules import window
 from fields import FIELDS
+from match import sponsorship,wanted
 
 d=db()
 def et(s):
@@ -22,6 +23,9 @@ first,_=window(end)
 span=eastern(first).strftime('%Y-%m-%d %H:%M %Z')+' to '+et(end.isoformat())
 today=query("select j.*,s.at from shortlist s join active_us j using(i,pid) where s.at='"+end.isoformat()+"' order by j.posted_day desc,j.title")
 earlier=d.execute('select count(*) from shortlist where at<>?',(end.isoformat(),)).fetchone()[0]
+def stored(table,order):return query(f'select * from {table} order by {order}') if d.execute('select 1 from sqlite_master where name=?',(table,)).fetchone() else []
+matches=stored('matches','score desc')
+delivered={(r['i'],r['pid']):r['at'] for r in stored('recommended','at')}
 undated=[r for r in us if r['date_class']==5 and r['first_seen']>=first.isoformat()]
 reposts=[r for r in us if r['date_class']==4 and r['last_seen']>=first.isoformat()]
 unknown=[r for r in allrows if r['geo']=='Unknown' and r['status']=='listed']
@@ -38,7 +42,7 @@ hdr=style(bg_color=teal,font_color='white',bold=True,text_wrap=True)
 body=[style(bg_color=b,font_color=navy,text_wrap=True) for b in ['#FFFFFF','#F1F5F9']]
 url=style(font_color='#0060A5',underline=True)
 def tab(name,caption,hint,labels,widths,rows,height=42):
-    t=w.add_worksheet(name);t.hide_gridlines(2);t.set_tab_color(teal if name in ['Overview','Shortlist','Recent Postings','Employer tests'] else navy)
+    t=w.add_worksheet(name);t.hide_gridlines(2);t.set_tab_color(teal if name in ['Overview','Newly discovered','Matching','Recent Postings','Employer tests'] else navy)
     t.set_zoom(85);t.freeze_panes(4,1);t.set_landscape();t.fit_to_pages(1,0)
     t.merge_range(0,0,0,len(labels)-1,caption,title);t.set_row(0,31)
     t.merge_range(1,0,1,len(labels)-1,hint,note);t.set_row(1,34)
@@ -62,7 +66,9 @@ tab('Overview','01    |    Daily discovery pilot     /     '+str(len(cfg))+' sel
     ['US postings',len(us),'US country field, US location text or a verified entry in locations.json. Postings held for review are not included.'],
     ['US requisition or ID groups',len(groups),'Shared requisitions can span multiple roles. Compare titles before treating groups as distinct vacancies.'],
     ['Recent Postings',len(hot),'Published from midnight of the previous day, New York time, to the last scan. Evidence classes 1 to 3 only.'],
-    ['New on the shortlist',len(today),'Recent postings that no earlier run put on the shortlist. Already listed earlier: '+str(earlier)+'.'],
+    ['Newly discovered',len(today),'Recent postings that no earlier run listed. Found, not recommended. Listed by earlier runs: '+str(earlier)+'.'],
+    ['Evaluated against the resume',len(matches),'US postings with a description. '+(', '.join(f'{k}: {n}' for k,n in Counter(r['outcome'] for r in matches).most_common()) or 'No resume was given')+'. See the Matching sheet.'],
+    ['Delivered as recommendations',len(delivered),'Postings that stood in a finished personal Shortlist file. Only these count as recommended.'],
     ['New without a date',len(undated),'First seen inside the window, but the source gives no usable publication date. They are not counted as recent.'],
     ['Reposted',len(reposts),'On the board before the date the portal now shows, or back after removal.'],
     ['Unknown location',len(unknown),'Listed postings with no evidence for or against a US location.'],
@@ -90,8 +96,14 @@ def jobs(name,rows,hint):
         ['Company','Title','Location','Job','Apply route','JobScout ID','Official requisition ID','Official posting ID','Identifier source','Identifier confidence','Posted day','Posted time New York','Date class','Date basis','Confidence','Source dates','Date note','Updated UTC','First seen UTC','Last seen UTC','Status','Event','Location result','Location evidence','Hiring entity','Relation to H-1B employer','Review','Employment','Arrangement',*(f.replace('_',' ').capitalize() for f in FIELDS),'Description / page text'],
         [25,39,36,14,14,26,18,23,24,24,13,24,30,24,12,38,38,23,23,23,15,16,18,38,30,38,38,16,16,*[38]*len(FIELDS),85],
         [[x['company'],x['title'],x['location'],x['detail'],x['apply'],x['pid'],x['req'],x['official_id'],x['id_source'] or 'Stored before sources were recorded',x['id_confidence'],x['posted_day'],et(x['posted_clock']),f"{x['date_class']} {CLASSES[x['date_class']]}" if x['date_class'] else 'Not classified',x['date_basis'],x['confidence'],source_dates(x),x['date_note'],fmt(x['updated']),fmt(x['first_seen']),fmt(x['last_seen']),x['status'],x['event'],x['geo'],x['geo_evidence'],x['entity'],x['relation'],x['review'],x['employment'],x['arrangement'],*('\n'.join(derived.get((x['i'],x['pid']),{}).get(f,())) for f in FIELDS),x['description']] for x in rows],65)
-jobs('Shortlist',today,'Recent postings listed for the first time in this run. Window '+span+'. The derived columns quote the description, and an empty cell means not stated.')
-jobs('Recent Postings',hot,'Window '+span+'. Class 3 comes from a label such as Posted Yesterday, so it has a day and no time. Includes jobs shortlisted by an earlier run.')
+jobs('Newly discovered',today,'Recent postings listed for the first time in this run, before any comparison with the resume. Window '+span+'. The derived columns quote the description, and an empty cell means not stated.')
+jobs('Recent Postings',hot,'Window '+span+'. Class 3 comes from a label such as Posted Yesterday, so it has a day and no time. Includes jobs listed by an earlier run.')
+by_id={(r['i'],r['pid']):r for r in us};fresh={(r['i'],r['pid']) for r in hot}
+shown=[(m,by_id[m['i'],m['pid']],json.loads(m['result'])) for m in matches if (m['i'],m['pid']) in by_id]
+shown=[(m,r,x) for m,r,x in shown if wanted(r['title']) or (m['score'] or 0)>=70 and m['outcome']!='rejected']
+tab('Matching','Comparison with the resume    /    '+str(len(shown))+' records','Titles on the list in matching.json, and any other job with 70 points or more. Only qualified jobs from the date window enter the personal Shortlist file. Review means that a mandatory point could not be confirmed.',
+    ['Outcome','Score','Company','Title','Location','Posted day','In date window','Delivered UTC','Mandatory points failed or unconfirmed','Score by part','Check yourself','H-1B evidence','Job'],[17,9,26,38,28,13,12,22,70,80,50,60,14],
+    [[m['outcome'],m['score'],r['entity'] or r['company'],r['title'],r['location'],r['posted_day'] or 'Not proven','Yes' if (m['i'],m['pid']) in fresh else 'No',fmt(delivered.get((m['i'],m['pid']))),'\n'.join(x['problems']),'\n'.join(x['reasons']),'\n'.join(x['notes']),sponsorship(r,x['stated']),r['detail']] for m,r,x in shown],110)
 jobs('New without date',undated,'First seen in this window. The source shows no usable publication date, so these may be older than they look.')
 jobs('Reposts',reposts,'The portal date is later than the first sighting, or the posting returned after removal. Not part of Recent Postings.')
 if os.getenv('SCOUT_STRICT'):

@@ -1,0 +1,235 @@
+"""Resume reading, mandatory checks, scoring, sponsorship evidence and the delivered mark. The resume is invented."""
+import json, re, sqlite3, tempfile, unittest, zipfile
+from datetime import date
+from pathlib import Path
+from xml.etree.ElementTree import fromstring
+import history, jobscout, match
+from history import apply_batch, cfg, clock, db
+from match import Resume, authorization, deliver, evaluate, readable, run, same_company, screen, shortlist, sponsorship, wanted
+from fields import extract
+
+RESUME = """# Sample Person
+## SKILLS
+**Tools:** Power BI (DAX, Power Query), SQL, Excel, Tableau, Alteryx (coursework), Visio
+## PROFESSIONAL EXPERIENCE
+### Data Analyst | City of Sample (Department of Permits) | Jul 2024 – Present
+- Built Power BI dashboards and monthly reports on KPIs with SQL Server data.
+- Gathered business requirements from managers and wrote test cases for UAT.
+- Reconciled payments and prepared the budget forecast.
+- Validated data quality against source systems and automated ETL loads in Python.
+### Reporting Analyst | Sample Freight (Logistics) | Jan 2023 – Dec 2023
+- Wrote SQL queries and Excel reports on delivery trends.
+## PROJECTS
+### Loan Dashboard | Snowflake, Power BI | Personal project
+- Loaded public mortgage loans into Snowflake.
+### Sales Model | scikit-learn | Coursework
+- Trained a machine learning model.
+## EDUCATION
+### Master of Science, Business Analytics | Sample University | May 2024
+**Relevant Coursework:** Data Visualization (Tableau)
+## CERTIFICATIONS
+Microsoft Certified: Fabric Analytics Engineer Associate
+"""
+JOB = """Responsibilities
+Build Power BI dashboards and reports for city managers.
+Gather business requirements from departments.
+Validate data quality and reconcile payment data.
+Prepare the budget forecast each quarter.
+Qualifications
+Bachelor's degree in Business, Analytics or a related field
+2+ years of experience with SQL and Power BI
+Experience with Excel and SQL Server
+Preferred Qualifications
+Experience with Python
+"""
+ME = Resume(RESUME, date(2026, 12, 14))
+
+
+def job(text=JOB, title='Data Analyst', i=70, **more):
+    return dict(dict(i=i, title=title, description=text, entity=None, relation='', company='X'), **more)
+
+
+class Evidence(unittest.TestCase):
+    def test_work_projects_and_courses_stay_apart(self):
+        self.assertEqual(ME.months, 29 + 11)
+        level = {k: ME.skills[k][1] for k in ('Power BI', 'Snowflake', 'Tableau', 'Alteryx', 'Visio', 'machine learning', 'Microsoft Fabric', 'AWS')}
+        self.assertEqual(level, {'Power BI': 'professional', 'Snowflake': 'personal project', 'Tableau': 'coursework', 'Alteryx': 'coursework',
+            'Visio': 'listed', 'machine learning': 'coursework', 'Microsoft Fabric': 'certificate', 'AWS': ''})
+        self.assertEqual((ME.skills['SQL'][3], ME.skills['Power BI'][3], ME.skills['Snowflake'][3]), (40, 29, 0))
+        self.assertEqual((ME.industries['transportation and logistics'][1], ME.industries['finance and insurance'][1]), ('professional', 'personal project'))
+        with self.assertRaises(ValueError):
+            Resume('## SKILLS\nSQL', date(2026, 12, 14))
+
+    def test_a_fitting_job_is_qualified_and_quotes_its_evidence(self):
+        x = evaluate(ME, job())
+        self.assertEqual((x['outcome'], x['problems']), ('qualified', []))
+        self.assertGreaterEqual(x['score'], 80)
+        quote = re.search(r'Resume: "(.+?)…?"', x['reasons'][-1])[1]
+        self.assertIn(quote, RESUME)
+        self.assertEqual(evaluate(ME, job()), x)
+
+    def test_coursework_earns_less_than_work(self):
+        course = evaluate(ME, job(JOB.replace('Excel and SQL Server', 'Tableau')))
+        self.assertLess(course['score'], evaluate(ME, job())['score'])
+        self.assertIn('Tableau (coursework)', '\n'.join(course['reasons']))
+
+    def test_unrelated_work_scores_low(self):
+        text = 'Responsibilities\nDrive forklifts in the cold store.\nLoad pallets onto waiting trucks.\nClean the machines after every shift.\nRepair broken pallets by hand.\n'
+        self.assertNotEqual(evaluate(ME, job(text))['outcome'], 'qualified')
+        self.assertLess(evaluate(ME, job(text))['score'], 40)
+        # Office phrases alone are no match either.
+        text = 'Responsibilities\nDocument procedures for the office.\nWork with stakeholders across departments.\nEnsure compliance of all forms.\n'
+        self.assertEqual(evaluate(ME, job(text))['outcome'], 'review')
+
+    def test_no_duties_no_score(self):
+        x = evaluate(ME, job('Join our great team. Apply today.'))
+        self.assertEqual((x['outcome'], x['score']), ('review', None))
+
+
+class Mandatory(unittest.TestCase):
+    def outcome(self, line, **more):
+        return evaluate(ME, job(JOB.replace('Experience with Excel and SQL Server', line), **more))
+
+    def test_rejections(self):
+        for line, why in [
+            ('5+ years of experience in analytics', 'needs 5 years'),
+            ('Minimum of seven (7) years of experience', 'needs 7 years'),
+            ('2 years of experience with AWS', 'needs 2 years of it'),
+            ('Proficiency in AWS and Databricks', 'Databricks, AWS not in the resume'),
+            ("Bachelor's degree in Nursing", 'degree in another field'),
+            ('Ph.D. in Economics required', 'doctoral degree'),
+            ('Active CPA required', 'CPA not in the resume'),
+            ('Must be a U.S. citizen', 'only citizens'),
+            ('Must be a U.S. Citizen or Green Card holder.', 'only citizens'),
+            ('Must be a U.S. Person', 'only citizens'),
+            ('Active Secret clearance is required', 'security clearance'),
+            ('Candidates must be authorized to work without sponsorship now or in the future', 'rules out sponsorship'),
+        ]:
+            x = self.outcome(line)
+            self.assertEqual(x['outcome'], 'rejected', line)
+            self.assertIn(why, ' '.join(x['problems']), line)
+            self.assertIn(line[:30], ' '.join(x['problems']), 'the posting is quoted')
+
+    def test_preferences_and_alternatives_do_not_reject(self):
+        for line in ('AWS is a plus', 'Experience with Tableau, Power BI or Looker', 'Experience of 10 years is preferred',
+                     "Bachelor's degree in Computer Science, Analytics or a related field", 'Strong communication skills'):
+            self.assertEqual(self.outcome(line)['outcome'], 'qualified', line)
+        self.assertEqual(self.outcome('Familiarity with a ticket system such as ServiceNow')['outcome'], 'review')
+        x = self.outcome('With 90 years of experience, we are proud of our company')
+        self.assertNotIn('years', ' '.join(x['problems']))
+
+    def test_real_sponsorship_sentences(self):
+        for s in ('This position is not open for Visa sponsorship or to existing Visa holders',
+                  'At this time, Ally will not sponsor a new applicant for employment authorization for this position.',
+                  'Please do not apply if you currently require or may require employer-sponsored immigration support now or in the future.',
+                  'AAA Life Insurance Company does not offer immigration sponsorship for this position.',
+                  '**No Sponsorship offered for this position**', 'Employment Sponsorship Offered: No', 'This role does not currently offer employment visa sponsorship.',
+                  'Qualified Applicants will not require employer sponsored work authorization now or in the future for employment in the United States.',
+                  'Please note that you must be eligible to work without sponsorship to qualify for this position.'):
+            self.assertEqual(authorization(s)[0], 'the posting rules out sponsorship', s)
+        for s in ('Capital One will consider sponsoring a new qualified applicant for employment authorization for this position.', 'This position is eligible for sponsorship.'):
+            self.assertEqual(authorization(s), ('', s))
+        for s in ('Present findings and recommendations to project sponsors and leadership.', 'Analyzes charge transactions to properly bill Research sponsors',
+                  'We do not discriminate on the basis of citizenship.', 'Facilitate smooth customs clearance.', 'Serves the citizens of Shelby County.',
+                  'Act as the executive sponsor for high-value accounts'):
+            self.assertEqual(authorization(s), ('', ''), s)
+
+    def test_a_text_without_line_breaks_is_split_at_its_headings(self):
+        flat = 'Overview We make helmets for people at work. ' * 15 + 'Responsibilities Build dashboards. Write SQL. Qualifications Experience 3 years of reporting experience. Preferred Qualifications Python'
+        f = extract(readable(flat))
+        self.assertIn('Build dashboards.', f['responsibilities'])
+        self.assertEqual(f['preferred_qualifications'], ['Python'])
+        self.assertEqual(re.sub(r'\s+', '', readable(flat)), re.sub(r'\s+', '', flat))
+
+
+class Sponsors(unittest.TestCase):
+    def test_extract_equals_the_research_workbook(self):
+        z = zipfile.ZipFile('research/H1B_ATS_Pilot_100.xlsx')
+        tag = lambda e: e.tag.rsplit('}', 1)[-1]
+        shared = [''.join(t.text or '' for t in s.iter() if tag(t) == 't') for s in fromstring(z.read('xl/sharedStrings.xml'))] if 'xl/sharedStrings.xml' in z.namelist() else []
+        names = [s.get('name') for s in fromstring(z.read('xl/workbook.xml')).iter() if tag(s) == 'sheet']
+        rows = []
+        for r in fromstring(z.read(f"xl/worksheets/sheet{names.index('Pilot 100') + 1}.xml")).iter():
+            if tag(r) == 'row':
+                row = {}
+                for c in r:
+                    v = ''.join(x.text or '' for x in c.iter() if tag(x) in ('v', 't'))
+                    row[re.match('[A-Z]+', c.get('r'))[0]] = shared[int(v)] if c.get('t') == 's' else v
+                rows.append(row)
+        got = [(x['legal'], x['naics'], str(x['certified']), x['occupations']) for x in match.SPONSORS.values()]
+        self.assertEqual(got, [(r['B'], r['I'], r['X'], r['Y']) for r in rows[1:]])
+
+    def test_history_is_never_lent_to_another_company(self):
+        own = sponsorship(job(i=13, entity='Global GP LLC', relation='Original H-1B employer'))
+        self.assertNotIn('Ask who', own)
+        self.assertIn('do not promise', own)
+        other = sponsorship(job(i=7, entity='American Honda Motor Co., Inc.', relation=cfg[7]['entities']['American Honda Motor Co., Inc.']))
+        self.assertIn('names American Honda Motor Co., Inc.', other)
+        self.assertIn('The record belongs to', other)
+        self.assertIn('not matched to that record', sponsorship(job(i=70, entity='Another School')))
+        self.assertTrue(same_company('469g Siemens Healthcare Diagnostics Inc.', 'Siemens Healthcare Diagnostics, Inc.'))
+        self.assertFalse(same_company('American Honda Finance Corp.', 'American Honda Motor Co., Inc.'))
+
+
+class Delivery(unittest.TestCase):
+    def setUp(self):
+        self.d = db(':memory:')
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        self.addCleanup(self.d.close)
+
+    def scan(self, time, *jobs):
+        rows = [dict(posting_id=p, title=t, detail=f'https://aa142.taleo.net/careersection/ext/jobdetail.ftl?job={p}', location='Dallas, Texas', explicit_us=True,
+                     company=None, requisition=p, description=x, dates=[['taleo.PostingDate', day]]) for p, t, x, day in jobs]
+        apply_batch(self.d, dict(i=70, time=time, jobs=rows, board=dict(declared_total=len(rows), pages=1)))
+        run(self.d, ME)
+        return clock(time)
+
+    def test_only_the_finished_file_marks_a_job_as_recommended(self):
+        jobs = [('1', 'Data Analyst', JOB, 'Dec 14, 2026'), ('2', 'Data Analyst', JOB, 'Dec 1, 2026'), ('3', 'Cook', 'Cook meals.', 'Dec 14, 2026')]
+        end = self.scan('2026-12-14T15:00:00+00:00', *jobs)
+        history.update_shortlist(self.d, end)
+        count = lambda: self.d.execute('select count(*) from recommended').fetchone()[0]
+        self.assertEqual((self.d.execute('select count(*) from shortlist').fetchone()[0], count()), (2, 0), 'found is not recommended')
+        path = Path(self.folder.name) / 'a.xlsx'
+        with self.assertRaises(Exception):
+            deliver(self.d, Path(self.folder.name) / 'missing' / 'a.xlsx', end)
+        self.assertEqual(count(), 0, 'a file that was not written delivers nothing')
+        self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'])
+        self.assertEqual(count(), 1)
+        self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'], 'the same scan gives the same file')
+        with zipfile.ZipFile(path) as z:
+            self.assertEqual(len([n for n in z.namelist() if 'worksheets/sheet' in n and n.endswith('.xml')]), 1)
+            text = z.read('xl/sharedStrings.xml').decode()
+            self.assertEqual(match.COLUMNS, re.findall(r'<t[^>]*>([^<]*)</t>', text)[:7])
+        later = self.scan('2026-12-15T15:00:00+00:00', *jobs, ('4', 'Report Writer', JOB, 'Dec 15, 2026'))
+        self.assertEqual([r['pid'] for _, r, _ in shortlist(self.d, later)], ['4'], 'delivered once only')
+
+    def test_a_job_without_a_number_keeps_its_id_and_is_delivered_once(self):
+        odd = ('', 'Data Analyst', JOB, 'Dec 14, 2026')
+        end = self.scan('2026-12-14T15:00:00+00:00', odd)
+        (_, r, _), = deliver(self.d, Path(self.folder.name) / 'a.xlsx', end)
+        self.assertTrue(r['pid'].startswith('JS-'))
+        self.assertIsNone(r['official_id'])
+        later = self.scan('2026-12-14T20:00:00+00:00', odd)
+        self.assertEqual(shortlist(self.d, later), [])
+        self.assertEqual(self.d.execute('select pid from jobs').fetchall()[0][0], r['pid'])
+
+    def test_titles(self):
+        self.assertTrue(wanted('Senior Data Analyst (Remote)') and wanted('Terminal Budget Analyst'))
+        self.assertFalse(wanted('Registered Nurse') or wanted('Behavior Analyst') or wanted('Catalyst Operator'))
+
+
+class Lock(unittest.TestCase):
+    def test_a_second_run_is_refused_until_the_first_ends(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'x.lock'
+            with jobscout.alone(path, 'busy'), self.assertRaisesRegex(SystemExit, 'busy'):
+                with jobscout.alone(path, 'busy'):
+                    pass
+            with jobscout.alone(path, 'busy'):
+                pass
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -475,11 +475,24 @@ fn icims_page(html: &str, board: &str) -> Result<(u64, u64, Vec<Job>)> {
         };
         ensure!(u.host_str() == base.host_str(), "off-board iCIMS link {u}");
         let h3 = a.select(&css("h3")).next().context("iCIMS title")?;
+        let card = a
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .find(|e| e.value().classes().any(|c| c == "iCIMS_JobCardItem"));
+        // The last field named "Location" holds the place, such as US-CA-Fresno. Others name a building.
+        let (tag, dt, dd) = (css(".iCIMS_JobHeaderTag"), css("dt"), css("dd"));
+        let place = card.and_then(|c| {
+            c.select(&tag)
+                .filter(|t| t.select(&dt).any(|x| text(x).contains("Location")))
+                .last()
+                .and_then(|t| t.select(&dd).next().map(text))
+        });
         jobs.push(Job {
             posting_id: id.to_owned(),
             id_source: Some("url".into()),
             title: text(h3),
             detail: u.to_string(),
+            location: place.filter(|p| !p.is_empty()),
             ..Job::default()
         });
     }
@@ -627,12 +640,55 @@ pub fn detail_budget() -> Result<usize> {
         }
     }
 }
-/// Jobs that Workday labels as posted today or yesterday come first. Other lists are newest first.
-fn labelled_recent(j: &Job) -> bool {
-    let recent = ["posted today", "posted yesterday", "posted 1 day ago"];
-    j.dates
-        .iter()
-        .any(|(_, v)| recent.contains(&v.to_lowercase().as_str()))
+/// Dated by the list inside the calendar window, or a day before it. `rules.py` decides the exact window.
+fn recent(j: &Job) -> bool {
+    let labels = ["posted today", "posted yesterday", "posted 1 day ago"];
+    let first = chrono::Utc::now().date_naive() - chrono::Days::new(2);
+    let day = |v: &str| {
+        let iso = v.get(..10).unwrap_or("");
+        chrono::NaiveDate::parse_from_str(iso, "%Y-%m-%d")
+            .or_else(|_| chrono::NaiveDate::parse_from_str(v, "%b %d, %Y"))
+            .ok()
+    };
+    j.dates.iter().any(|(_, v)| {
+        labels.contains(&v.to_lowercase().as_str()) || day(v).is_some_and(|d| d >= first)
+    })
+}
+
+/// The titles and skills that decide which descriptions are read first. `match.py` reads the same file.
+#[derive(Deserialize)]
+pub struct Focus {
+    titles: Vec<String>,
+    not_titles: Vec<String>,
+    searches: Vec<String>,
+}
+pub static FOCUS: std::sync::LazyLock<Focus> = std::sync::LazyLock::new(|| {
+    let file = std::fs::read("matching.json").expect("matching.json");
+    serde_json::from_slice(&file).expect("matching.json")
+});
+impl Focus {
+    fn wants(&self, title: &str) -> bool {
+        let words = |s: &str| {
+            let s = s.to_lowercase();
+            let parts = s.split(|c: char| !c.is_alphanumeric());
+            let parts: Vec<&str> = parts.filter(|w| !w.is_empty()).collect();
+            format!(" {} ", parts.join(" "))
+        };
+        let title = words(title);
+        let any = |list: &[String]| list.iter().any(|t| title.contains(&words(t)));
+        any(&self.titles) && !any(&self.not_titles)
+    }
+}
+/// Jobs whose full text matches one of the wanted skills, by the portal's own search: best page per term.
+async fn skill_hits<T: Transport>(s: &Session<'_, T>) -> Result<HashSet<String>> {
+    let (api, public) = workday_bases(&s.e.board)?;
+    let mut hits = HashSet::new();
+    for term in &FOCUS.searches {
+        let body = json!({"appliedFacets":{},"limit":20,"offset":0,"searchText":term});
+        let v = s.json(&format!("{api}/jobs"), Some(&body)).await?;
+        hits.extend(workday_page(&v, &public)?.iter().map(Job::key));
+    }
+    Ok(hits)
 }
 
 /// Scan the whole board, then read descriptions that are not stored yet.
@@ -659,8 +715,10 @@ pub async fn collect<T: Transport>(
     for j in &mut all.jobs {
         if let Some(done) = earlier.remove(&j.key()) {
             *j = done;
-        } else if stored(j) && e.platform == "Workday" {
-            // The list names one place only. Keep the full set stored with the description.
+        } else if stored(j)
+            && ["Workday", "iCIMS", "Avature", "City of Hope site"].contains(&e.platform.as_str())
+        {
+            // The job page names the places better than the list. Keep what was stored from it.
             j.location = None;
         }
     }
@@ -668,13 +726,34 @@ pub async fn collect<T: Transport>(
         .jobs
         .iter_mut()
         // A job without its own page has only what the list shows.
+        // Nothing is gained from the text of a job abroad.
         .filter(|j| j.description.is_none() && !j.detail.is_empty())
+        .filter(|j| j.explicit_us != Some(false))
         .filter(|j| !stored(j) || weekly_turn(&j.key(), day))
         .collect();
-    todo.sort_by_key(|j| (stored(j), !labelled_recent(j)));
-    // A held board is released per hiring entity. Without known entities its descriptions are no use.
-    let held = !e.review.is_empty() && e.entities.is_empty();
-    todo.truncate(if held { 0 } else { budget });
+    // On a shared board without known entities, only relevant jobs are worth the question who hires.
+    if !e.review.is_empty() && e.entities.is_empty() {
+        todo.retain(|j| FOCUS.wants(&j.title));
+    }
+    let mut hits = HashSet::new();
+    if e.platform == "Workday" && todo.len() > budget && budget > 0 {
+        match skill_hits(&s).await {
+            Ok(found) => hits = found,
+            Err(x) => warn!(i = e.i, error = %format!("{x:#}"), "no skill search"),
+        }
+    }
+    todo.sort_by_cached_key(|j| {
+        let (title, skill) = (FOCUS.wants(&j.title), hits.contains(&j.key()));
+        let rank = match (title || skill, recent(j)) {
+            (true, true) => 0,
+            (true, false) => 1,
+            (false, true) => 2,
+            _ => 3,
+        };
+        // New jobs first, and a fitting title before a fitting text.
+        (stored(j), rank, !title)
+    });
+    todo.truncate(budget);
     let wanted = todo.len();
     let mut read = 0;
     for j in todo {
@@ -943,7 +1022,9 @@ mod tests {
         };
         let start = || vec![status(404, &[]), workday(0..3, 3)];
         // The first run reads two of three descriptions and then stops.
+        // More jobs than it may read, so it first asks the portal for each wanted skill.
         let mut script = start();
+        script.extend(FOCUS.searches.iter().map(|_| workday(0..3, 3)));
         script.extend([workday_body("one"), workday_body("two")]);
         collect(&Mock::new(script), &e, &g, FAST, &none, 2, saved())
             .await
@@ -961,13 +1042,50 @@ mod tests {
         assert_eq!(read, ["one", "two", "three"]);
     }
     #[test]
-    fn jobs_labelled_recent_are_read_first() {
+    fn jobs_recent_are_read_first() {
         let job = |label: &str| Job {
             dates: pair("workday.postedOn", &json!(label)),
             ..Job::default()
         };
-        assert!(labelled_recent(&job("Posted Today")) && labelled_recent(&job("Posted Yesterday")));
-        assert!(!labelled_recent(&job("Posted 2 Days Ago")) && !labelled_recent(&Job::default()));
+        assert!(recent(&job("Posted Today")) && recent(&job("Posted Yesterday")));
+        assert!(!recent(&job("Posted 2 Days Ago")) && !recent(&Job::default()));
+        let today = chrono::Utc::now();
+        assert!(recent(&job(&today.to_rfc3339())) && !recent(&job("2020-01-01")));
+        assert!(recent(&job(&today.format("%b %d, %Y").to_string())));
+    }
+    #[tokio::test]
+    async fn recent_jobs_with_fitting_titles_or_text_are_read_first() {
+        let job = |n: u32, title: &str, label: &str| json!({"title":title,"externalPath":format!("/job/S/T_{n}-1"),"postedOn":label});
+        let list = |jobs: Vec<Value>| ok(&json!({"total":jobs.len(),"jobPostings":jobs}));
+        let all = vec![
+            job(1, "Cook", "Posted 9 Days Ago"),
+            job(2, "Cook", "Posted Today"),
+            job(3, "Data Analyst", "Posted 9 Days Ago"),
+            job(4, "Planner", "Posted Today"),
+            job(5, "Senior Data Analyst", "Posted Yesterday"),
+            job(6, "Behavior Analyst", "Posted 9 Days Ago"),
+        ];
+        let mut script = vec![status(404, &[]), list(all)];
+        script.extend(
+            FOCUS
+                .searches
+                .iter()
+                .map(|_| list(vec![job(4, "Planner", "Posted Today")])),
+        );
+        script.extend((0..4).map(|n| workday_body(&n.to_string())));
+        let (m, g, none) = (Mock::new(script), gate(FAST.backoff), HashSet::new());
+        let v = collect(&m, &employer(18), &g, FAST, &none, 4, None).await;
+        let v = v.unwrap();
+        let order = [5, 4, 3, 2].map(|id| v["jobs"][id - 1]["description"].as_str().unwrap());
+        assert_eq!(order, ["0", "1", "2", "3"]);
+        // A shared board without known entities gives up only the jobs that could matter.
+        let mut e = employer(18);
+        e.review = "Confirm the company".into();
+        let two = vec![job(1, "Cook", ""), job(2, "Data Analyst", "")];
+        let script = vec![status(404, &[]), list(two), workday_body("read")];
+        let (m, g) = (Mock::new(script), gate(FAST.backoff));
+        let v = collect(&m, &e, &g, FAST, &none, 200, None).await.unwrap();
+        assert!(v["jobs"][0]["description"].is_null() && v["jobs"][1]["description"] == "read");
     }
     #[tokio::test]
     async fn a_refused_description_stops_reading_but_keeps_the_listing() {
@@ -1005,8 +1123,12 @@ mod tests {
             "ExternalQualificationsStr":"Degree","JobSchedule":"Full time","ExternalPostedStartDate":"2026-12-11T16:19:06+00:00"}]}),
             )
         };
-        let (r, _) = run(8, vec![status(404, &[]), list, detail(), detail()], &[]).await;
+        let (r, calls) = run(8, vec![status(404, &[]), list, detail(), detail()], &[]).await;
         let v = r.unwrap();
+        assert_eq!(
+            calls, 3,
+            "a job abroad is listed, and its page is not asked for"
+        );
         let (a, b) = (&v["jobs"][0], &v["jobs"][1]);
         assert_eq!(
             (&a["explicit_us"], &b["explicit_us"]),
@@ -1023,16 +1145,15 @@ mod tests {
             ok(&json!({"items":[{"TotalJobsCount":1,"requisitionList":[item("1,x=\"","US")]}]}));
         let (r, calls) = run(8, vec![status(404, &[]), bad], &[]).await;
         assert_eq!((&r.unwrap()["jobs"][0]["detail"], calls), (&json!(""), 2));
-        // Group boards under review are listed without reading descriptions.
-        let list = ok(&json!({"items":[{"TotalJobsCount":1,"requisitionList":[item("9","US")]}]}));
-        assert_eq!(run(68, vec![status(404, &[]), list], &[]).await.1, 2);
     }
     #[tokio::test]
     async fn icims_pages_and_detail() {
         let page = |n: u32, of: u32, id: u32| {
             html(&format!(
                 r#"<h2 class="iCIMS_SubHeader_Jobs">Search Results
- Page {n} of {of}</h2><ul class="iCIMS_JobsTable"><li><div class="title">
+ Page {n} of {of}</h2><ul class="iCIMS_JobsTable"><li class="iCIMS_JobCardItem">
+<div class="iCIMS_JobHeaderTag"><dt>Location : Name</dt><dd>Main Hospital</dd></div>
+<div class="iCIMS_JobHeaderTag"><dt>Location</dt><dd><span> US-CA-Fresno</span></dd></div><div class="title">
 <a href="https://careers-springswindowfashions.icims.com/jobs/{id}/a/job?in_iframe=1"><span>Title</span><h3> Product  Manager</h3></a></div></li></ul>"#
             ))
         };
@@ -1057,6 +1178,14 @@ mod tests {
             detail(),
             detail(),
         ];
+        let first = icims_page(
+            &String::from_utf8_lossy(&page(1, 1, 1).unwrap().body),
+            &employer(61).board,
+        );
+        assert_eq!(
+            first.unwrap().2[0].location.as_deref(),
+            Some("US-CA-Fresno")
+        );
         let v = run(61, script, &[]).await.0.unwrap();
         let j = &v["jobs"][0];
         assert_eq!(v["jobs"].as_array().unwrap().len(), 2);

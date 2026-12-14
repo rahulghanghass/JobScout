@@ -35,9 +35,10 @@ fn markup(platform: &str) -> Option<Markup> {
         },
         "Avature" => Markup {
             query: |l| format!("jobRecordsPerPage=20&jobOffset={}", l.jobs.len()),
-            row: "h3, h4",
+            // Two layouts whose list names a place, then any other layout.
+            row: "article.article--result, li.listSingleColumnItem, h3, h4",
             link: r#"a[href*="/JobDetail/"]"#,
-            place: "",
+            place: ".list-item-country, .listSingleColumnItemMiscDataItem:nth-of-type(3)",
             total: ("of ", " results"),
         },
         "City of Hope site" => Markup {
@@ -45,7 +46,7 @@ fn markup(platform: &str) -> Option<Markup> {
             // Featured jobs sit outside this block and repeat on every page.
             row: ".search-results > div",
             link: r#"a[href^="/job/"]"#,
-            place: "",
+            place: ".details-list dd:nth-of-type(2)",
             total: ("Found ", " jobs at"),
         },
         "Trakstar Hire" => Markup {
@@ -630,6 +631,34 @@ mod tests {
         let doc =
             Html::parse_document("<script>x = 'of 5 results'</script><p>1 of <b>7</b> results</p>");
         assert_eq!(number(&visible(&doc), of), Some(7));
+    }
+    #[test]
+    fn lists_name_the_place_where_the_portal_shows_one() {
+        for (i, row, place) in [
+            (
+                0,
+                r#"<article class="article article--result"><h3><a href="/careers/JobDetail/A/1">A</a></h3>
+<span class="list-item-country">United States</span></article>1-1 of 1 results"#,
+                "United States",
+            ),
+            (
+                82,
+                r#"<li class="listSingleColumnItem"><h4><a href="/jobs/JobDetail/A/1">A</a></h4><p><span class="listSingleColumnItemMiscDataItem">Office</span>
+<span class="listSingleColumnItemMiscDataItem">Number: 1</span><span class="listSingleColumnItemMiscDataItem">Boulder,
+ Colorado</span></p></li>1-1 of 1 results"#,
+                "Boulder, Colorado",
+            ),
+            (
+                64,
+                r#"Found 1 jobs at City of Hope<div class="search-results"><div><a href="/job/1/a/"><h3>A</h3></a><dl class="details-list">
+<dt>Job Ref: </dt><dd>JR-1</dd><dt>Location: </dt><dd>Zion,  IL 60099 <i>(This is a remote job)</i></dd></dl></div></div>"#,
+                "Zion, IL 60099 (This is a remote job)",
+            ),
+        ] {
+            let e = employer(i);
+            let (_, jobs) = html_page(row, &e.board, &markup(&e.platform).unwrap()).unwrap();
+            assert_eq!((jobs.len(), jobs[0].location.as_deref()), (1, Some(place)));
+        }
     }
     #[tokio::test]
     async fn jibe_carries_descriptions_in_the_list() {

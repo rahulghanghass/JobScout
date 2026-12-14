@@ -117,15 +117,20 @@ def recent(row, end):
 
 # ---------------------------------------------------------------- locations
 
-# Bare state codes are no evidence: IN, DE, CA and PR are also country or province codes.
 US = re.compile(r'\b(?:[Uu]nited [Ss]tates|U\.S\.(?:A\.)?|USA)(?!\w)|(?:^|[,(/–-]\s*)US(?=\s*(?:[,)/–-]|$))')
 # Georgia is left out because it is also a country.
-STATE = re.compile(r',\s*(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|'
+STATE = re.compile(r'(?:^|,|\s-)\s*(?:Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|Hawaii|Idaho|'
     r'Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|Massachusetts|Michigan|Minnesota|Mississippi|Missouri|'
     r'Montana|Nebraska|Nevada|New Hampshire|New Jersey|New Mexico|New York|North Carolina|North Dakota|Ohio|Oklahoma|Oregon|'
     r'Pennsylvania|Rhode Island|South Carolina|South Dakota|Tennessee|Texas|Utah|Vermont|Virginia|Washington|West Virginia|'
-    r'Wisconsin|Wyoming)\s*(?:,|$)')
-ABROAD = re.compile(r'\b(?:Argentina|Australia|Austria|Belgium|Brazil|Bulgaria|Cambodia|Canada|Chile|China|Colombia|Costa Rica|'
+    r'Wisconsin|Wyoming)\s*(?:,|-|$)')
+CODES = ('AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|'
+    'TX|UT|VT|VA|WA|WV|WI|WY')
+# A postcode or "US" beside the state code settles the country: "Zion, IL 60099", "Portland, OR US", "US-CA-Fresno".
+POSTAL = re.compile(rf'(?:^|[\s,-])(?:(?:{CODES})\s+(?:\d{{5}}(?:-\d{{4}})?|USA?)|US-(?:{CODES})-.+)(?=$|[\s,;)])')
+# "Bow, NH - Alltown", "Remote OK". Alone this is no evidence: IN, DE, CA and PA are also country or province codes.
+CODE = re.compile(rf'(?:,\s*|(?<=[a-z])\s+)(?:{CODES})(?=$|\s+-|\s+\()')
+ABROAD = re.compile(r',\s*(?:AB|BC|MB|NB|NL|NS|ON|PE|QC|SK|MX|Eng|GBR)$|\((?:INTL)\)|\b(?:Ontario|Quebec|British Columbia|Alberta|Qatar|Puebla|Argentina|Australia|Austria|Belgium|Brazil|Bulgaria|Cambodia|Canada|Chile|China|Colombia|Costa Rica|'
     r'Czech Republic|Czechia|Denmark|Egypt|England|Finland|France|Germany|Greece|Hong Kong|Hungary|India|Indonesia|Ireland|Israel|'
     r'Italy|Japan|Malaysia|(?<!New )Mexico|Morocco|Netherlands|New Zealand|Norway|Pakistan|Peru|Philippines|Poland|Portugal|Romania|'
     r'Saudi Arabia|Scotland|Singapore|Slovakia|South Africa|South Korea|Spain|Sweden|Switzerland|Taiwan|Thailand|Turkey|Ukraine|'
@@ -138,10 +143,10 @@ def geography(location, stated, places=()):
     `places` are this employer's verified rows from locations.json."""
     us, abroad = [], []
     for part in filter(None, (p.strip() for p in (location or '').split(';'))):
-        known = next((p for p in places if (part.startswith(p['name'][:-1]) if p['name'].endswith('*') else part == p['name'])), None)
+        known = next((p for p in places if p['name'] != '*' and (part.startswith(p['name'][:-1]) if p['name'].endswith('*') else part == p['name'])), None)
         if known:
             (us if known['country'] == 'US' else abroad).append(f"{known['name']} = {known['place']}, {known['evidence']}")
-        elif US.search(part) or STATE.search(part) and not ABROAD.search(part):
+        elif US.search(part) or (STATE.search(part) or POSTAL.search(part)) and not ABROAD.search(part):
             us.append('location text')
         elif ABROAD.search(part):
             abroad.append('location text')
@@ -153,14 +158,57 @@ def geography(location, stated, places=()):
     return kind, '; '.join(dict.fromkeys(us or abroad))
 
 
+def site(detail):
+    """The primary place in a Workday job address: ".../job/McLean-VA/Title_R1" gives "McLean-VA"."""
+    m = re.search(r'\.myworkdayjobs\.com/.*?/job/([^/]+)/[^/]+$', detail or '')
+    return m[1] if m else ''
+
+
+def learn(rows):
+    """What one portal proved on the jobs it gave a country for: {place: True or False}, and whether
+    this portal writes US places as "City, ST". `rows` are (location, detail, stated country)."""
+    seen, coded = {}, []
+    for location, detail, stated in rows:
+        # With several places the country belongs to the first one, which is the one in the address.
+        # "+2 more" hides the places that the country may belong to.
+        for place in {location if not re.search(r';| \+\d+ more', location or '') else None, site(detail)} - {None, ''}:
+            seen.setdefault(place, set()).add(stated)
+        if CODE.search((location or '').split(';')[0]):
+            coded.append(stated)
+    return {k: v.pop() for k, v in seen.items() if len(v) == 1}, len(coded) >= 3 and all(coded)
+
+
+def infer(location, detail, known, coded, places=()):
+    """Like `geography`, for a job whose own text proves nothing, from what `learn` found."""
+    slug = site(detail)
+    # "McLean-VA" was "McLean, VA" and "USA---Massachusetts---Remote" was "USA - Massachusetts - Remote".
+    # Siemens writes sites as "ATL-AB", so the word before the code must look like a name.
+    spelled = re.sub(r'(?<=[a-z])-+([A-Z]{2})$', r', \1', slug).replace('---', ' - ').replace('--', ', ').replace('-', ' ')
+    for text, where in ((location, 'same location'), (slug, 'place in the job address')):
+        if text in known:
+            return ('US' if known[text] else 'International'), f'{where} has a country on other jobs of this portal'
+    for text, where in ((location, 'location text'), (spelled, 'place in the job address')):
+        kind, why = geography(text, None, places)
+        if kind != 'Unknown':
+            return kind, why.replace('location text', where)
+        if coded and text and any(CODE.search(p.strip()) for p in text.split(';')):
+            return 'US', f'state code in the {where}, as this portal writes US places'
+    # Last, an employer whose official site puts every one of its locations in the US.
+    whole = next((p for p in places if p['name'] == '*'), None)
+    if whole:
+        return whole['country'], f"all sites of this employer: {whole['place']}, {whole['evidence']}"
+    return 'Unknown', ''
+
+
 # ---------------------------------------------------------------- hiring entity
 
 def hiring(c, entity):
     """(relation to the original H-1B employer, reason to hold the posting)."""
-    # Siemens puts its company code first: "469g Siemens Healthcare Diagnostics Inc."
-    bare = lambda s: re.sub(r'^\d{3}[a-z]\s+|[^a-z0-9]', '', s.lower())
-    known = {bare(k): v for k, v in c.get('entities', {}).items()}
-    relation = known.get(bare(entity or ''))
+    # Siemens and Intermountain put a company code first: "469g Siemens Healthcare Diagnostics Inc."
+    bare = lambda s: re.sub(r'^\d{3}[a-z]\s+|^\d{5}\s+|[^a-z0-9]', '', s.lower())
+    known = {bare(k): v for k, v in c.get('entities', {}).items() if k != '*'}
+    # '*' stands for every other unit that such a board names.
+    relation = known.get(bare(entity or '')) or entity and c.get('entities', {}).get('*')
     if relation:
         return relation, ''
     if not c['review']:

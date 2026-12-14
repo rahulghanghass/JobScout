@@ -48,7 +48,18 @@
     "review": "Group attribution unresolved",
     "seconds": 3,
     "status": "Full board supported",
-    "note": ""
+    "note": "",
+    "entities": {
+      "DRiV": "Brand of the Tenneco group. The posting does not name the legal employer."
+    },
+    "affiliation": {
+      "parent": "Tenneco",
+      "relation": "DRiV is a business of Tenneco. Tenneco lists Federal-Mogul Motorparts LLC, FEIN 80-0845341, among the DRiV companies. Postings name DRiV only.",
+      "portal": "DRiV on SAP SuccessFactors",
+      "evidence": [
+        "https://www.tenneco.com/suppliers/supplier-resource-center/driv-sales-and-use-tax"
+      ]
+    }
   },
   {
     "i": 3,
@@ -133,7 +144,20 @@
     "review": "Confirm the Honda company",
     "seconds": 3,
     "status": "Full board supported",
-    "note": "Honda US board shared by several Honda companies."
+    "note": "Honda US board shared by several Honda companies.",
+    "entities": {
+      "Honda Dev. and Mfg. of Am.,LLC": "Original H-1B employer",
+      "American Honda Motor Co., Inc.": "Sister company within Honda. Not the H-1B employer.",
+      "American Honda Finance Corp.": "Sister company within Honda. Not the H-1B employer."
+    },
+    "affiliation": {
+      "parent": "Honda Motor Co., Ltd.",
+      "relation": "Each posting names its own Honda company.",
+      "portal": "Honda US companies on Phenom",
+      "evidence": [
+        "https://hondanews.com/pages/executives"
+      ]
+    }
   },
   {
     "i": 8,
@@ -167,7 +191,19 @@
     "review": "Confirm the APL Logistics company",
     "seconds": 3,
     "status": "Full board supported",
-    "note": "Global APL Logistics board. Postings do not name the legal employer."
+    "note": "Global APL Logistics board. Postings do not name the legal employer.",
+    "entities": {
+      "": "The posting names no company. APL Logistics Americas, Ltd. is the US company of APL Logistics."
+    },
+    "affiliation": {
+      "parent": "APL Logistics Ltd, part of Kintetsu World Express",
+      "relation": "APL Logistics lists APL Logistics Americas, Ltd. among its companies. Postings name no company.",
+      "portal": "APL Logistics worldwide on Oracle",
+      "evidence": [
+        "https://cdn.prod.website-files.com/6a2a0b993fbd460b930b1dff/6a587cff8b49df2dcf3bc48b_APLL_SustainabilityReport_2024-compressed.pdf",
+        "https://www.kwe.com/about/upload/docs/2017_03_tan1_en.pdf"
+      ]
+    }
   },
   {
     "i": 10,
@@ -455,7 +491,18 @@
     "review": "HearingLife, different brand",
     "seconds": 5,
     "status": "Full board supported",
-    "note": ""
+    "note": "",
+    "entities": {
+      "Demant": "Parent group of Oticon and HearingLife. The posting does not name the legal employer."
+    },
+    "affiliation": {
+      "parent": "Demant A/S",
+      "relation": "Oticon and HearingLife are separate businesses of Demant. Postings name Demant only.",
+      "portal": "HearingLife on iCIMS Jibe",
+      "evidence": [
+        "https://www.demant.com/about/our-business"
+      ]
+    }
   },
   {
     "i": 26,
@@ -472,7 +519,18 @@
     "review": "Group attribution unresolved",
     "seconds": 3,
     "status": "Full board supported",
-    "note": ""
+    "note": "",
+    "entities": {
+      "": "The posting names no company. ALM First Analytics is one of the ALM First companies on this board."
+    },
+    "affiliation": {
+      "parent": "ALM First",
+      "relation": "ALM First Analytics, LLC is one of the ALM First companies. Postings name no company.",
+      "portal": "ALM First on BambooHR",
+      "evidence": [
+        "https://www.almfirst.com/about"
+      ]
+    }
   },
   {
     "i": 27,
@@ -543,7 +601,10 @@
     "note": "",
     "entities": {
       "Detroit Diesel Corporation": "Original H-1B employer",
-      "Daimler Truck North America LLC": "Parent of Detroit Diesel. Not the H-1B employer."
+      "Daimler Truck North America LLC": "Parent of Detroit Diesel. Not the H-1B employer.",
+      "Daimler Truck Financial Services USA LLC": "Sister company within Daimler Truck. Not the H-1B employer.",
+      "Freightliner Custom Chassis Corporation": "Sister company within Daimler Truck. Not the H-1B employer.",
+      "Thomas Built Buses, Inc.": "Sister company within Daimler Truck. Not the H-1B employer."
     },
     "affiliation": {
       "parent": "Daimler Truck North America LLC, part of Daimler Truck Holding AG",
@@ -621,7 +682,18 @@
     "review": "Group attribution unresolved",
     "seconds": 3,
     "status": "Full board supported",
-    "note": ""
+    "note": "",
+    "entities": {
+      "Zurich Insurance Company Ltd.": "Parent group of Travel Guard since December 2024. Not the H-1B employer."
+    },
+    "affiliation": {
+      "parent": "Zurich Insurance Group",
+      "relation": "Zurich completed its purchase of the Travel Guard business in December 2024.",
+      "portal": "Zurich on SAP SuccessFactors",
+      "evidence": [
+        "https://www.zurich.com/media/news-releases/2024/2024-1203-01"
+      ]
+    }
   },
   {
     "i": 35,
@@ -842,7 +914,19 @@
     "review": "Confirm the Intermountain company",
     "seconds": 5,
     "status": "Full board supported",
-    "note": "Intermountain Health board shared by several companies."
+    "note": "Intermountain Health board shared by several companies.",
+    "entities": {
+      "SelectHealth Inc": "Original H-1B employer",
+      "*": "Unit of Intermountain Health, the parent of Select Health. Not the H-1B employer."
+    },
+    "affiliation": {
+      "parent": "Intermountain Health",
+      "relation": "Select Health is a wholly owned subsidiary of Intermountain Health. Each posting names the unit that hires.",
+      "portal": "Intermountain Health on Workday",
+      "evidence": [
+        "https://www.intermountainhealth.org/-/media/files/intermountain-health/about/annual-reports/2024-select-health.ashx"
+      ]
+    }
   },
   {
     "i": 48,
@@ -1029,7 +1113,18 @@
     "review": "Confirm the Bunge company",
     "seconds": 3,
     "status": "Full board supported",
-    "note": "Global Bunge board. Postings do not name the legal employer."
+    "note": "Global Bunge board. Postings do not name the legal employer.",
+    "entities": {
+      "Bunge": "Brand of the Bunge group. The posting does not name the legal employer."
+    },
+    "affiliation": {
+      "parent": "Bunge",
+      "relation": "Bunge North America, Inc. is listed as a subsidiary of Bunge. Postings name Bunge only.",
+      "portal": "Bunge on SAP SuccessFactors",
+      "evidence": [
+        "https://www.sec.gov/Archives/edgar/data/1144519/000104746909002143/a2190837zex-21_1.htm"
+      ]
+    }
   },
   {
     "i": 59,
@@ -1204,6 +1299,9 @@
     "seconds": 3,
     "status": "Full board supported",
     "note": "",
+    "entities": {
+      "": "The posting names no company. Cummins has owned Meritor since August 2022."
+    },
     "affiliation": {
       "parent": "Cummins Inc.",
       "relation": "Cummins completed its purchase of Meritor, Inc. on 3 August 2022. Cummins reported Meritor as a wholly owned subsidiary. Postings do not name the legal employer.",
@@ -1573,7 +1671,9 @@
     "note": "",
     "entities": {
       "Siemens Healthcare Diagnostics Inc": "Original H-1B employer",
-      "Siemens Medical Solutions USA, Inc": "Sister company within Siemens Healthineers. Not the H-1B employer."
+      "Siemens Medical Solutions USA, Inc": "Sister company within Siemens Healthineers. Not the H-1B employer.",
+      "Varian Medical Systems, Inc.": "Sister company within Siemens Healthineers. Not the H-1B employer.",
+      "Siemens Healthineers Endovascular Robotics, Inc.": "Sister company within Siemens Healthineers. Not the H-1B employer."
     },
     "affiliation": {
       "parent": "Siemens Healthineers AG",

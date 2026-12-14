@@ -817,6 +817,8 @@ async fn main() -> Result<()> {
         .init();
     let args: Vec<String> = env::args().collect();
     let cfg = load_config(&std::fs::read("employers.json")?)?;
+    // Fail now and not in the middle of a run.
+    std::sync::LazyLock::force(&boards::FOCUS);
     if args.get(1).map(String::as_str) == Some("replay") {
         let data: Vec<Value> = serde_json::from_slice(&std::fs::read("first.json")?)?;
         for v in data {

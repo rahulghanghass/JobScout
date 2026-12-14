@@ -208,7 +208,7 @@ class Reports(unittest.TestCase):
                 text=z.read('xl/sharedStrings.xml').decode()
                 sheets=z.read('xl/workbook.xml').decode()
             for want in ('HTTP 429 blocked','2026-12-13 04:30 EST','Review board identity','start yyy','1 Verified original publication timestamp'):self.assertIn(want,text)
-            for want in ('Shortlist','Recent Postings','New without date','Reposts','Unknown location','Held for review'):self.assertIn(f'name="{want}"',sheets)
+            for want in ('Newly discovered','Matching','Recent Postings','New without date','Reposts','Unknown location','Held for review'):self.assertIn(f'name="{want}"',sheets)
             self.assertNotIn('Strict 24h',sheets)
             r=subprocess.run([sys.executable,'report.py'],env=dict(env,SCOUT_STRICT='1'),capture_output=True,text=True)
             with zipfile.ZipFile(env['SCOUT_REPORT']) as z:self.assertIn('name="Strict 24h"',z.read('xl/workbook.xml').decode(),r.stderr)

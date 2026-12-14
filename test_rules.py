@@ -3,7 +3,7 @@ import copy, json, os, sqlite3, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 import history
 from history import apply_batch, db, recent_rows, update_shortlist, validate_config, read
-from rules import NY, eastern, geography, hiring, publication, read_date, recent, window
+from rules import NY, eastern, geography, hiring, infer, learn, publication, read_date, recent, window
 
 
 def ny(*parts):
@@ -124,6 +124,33 @@ class Places(unittest.TestCase):
         self.assertEqual(hiring(c, 'Someone Else LLC'), ('', 'Verify. Hiring entity: Someone Else LLC'))
         self.assertEqual(hiring(c, None), ('', 'Verify. Hiring entity: not read yet'))
         self.assertEqual(hiring(dict(review='Verify'), 'X'), ('', 'Verify'))
+        # A board that names no company at all, and one that names hundreds of units of the parent.
+        self.assertEqual(hiring(history.cfg[68], None), (history.cfg[68]['entities'][''], ''))
+        self.assertEqual(hiring(history.cfg[47], '61000 SelectHealth Inc'), ('Original H-1B employer', ''))
+        self.assertTrue(hiring(history.cfg[47], '10700 Revenue Cycle Organization')[0].startswith('Unit of Intermountain'))
+        self.assertIn('not read yet', hiring(history.cfg[47], None)[1])
+
+    def test_codes_that_prove_a_country_and_codes_that_do_not(self):
+        for text, want in [('US-CA-Fresno', 'US'), ('Portland, OR 97201', 'US'), ('Toronto, ON', 'International'), ('London, Eng', 'International'),
+                           # DE is Delaware and Germany, IN is Indiana and India.
+                           ('Berlin, DE', 'Unknown'), ('Fresno, CA', 'Unknown'), ('IN', 'Unknown')]:
+            self.assertEqual(geography(text, None)[0], want, text)
+
+    def test_other_jobs_of_the_same_portal_prove_a_place(self):
+        job = 'https://x.wd1.myworkdayjobs.com/en/s/job/%s/T_R1'
+        rows = [('HQ', job % 'McLean-VA', True), ('Plant 4', job % 'Plant-4', False), ('Both', '', True), ('Both', '', False),
+                ('Reno, NV', '', True), ('Ames, IA', '', True), ('Troy, MI', '', True), ('Pune +2 more', '', True)]
+        known, coded = learn(rows)
+        self.assertTrue(coded)
+        for location, detail, want in [('HQ', '', 'US'), ('Plant 4', '', 'International'), ('Both', '', 'Unknown'), ('Pune +2 more', '', 'Unknown'),
+                                       ('2 Locations', job % 'McLean-VA', 'US'), ('2 Locations', job % 'Salem-OR', 'US'), ('Building 9', job % 'ATL-AB', 'Unknown'), ('Elko, NV', '', 'US')]:
+            self.assertEqual(infer(location, detail, known, coded)[0], want, location)
+        # One foreign "City, XX" and the codes of this portal prove nothing.
+        self.assertFalse(learn(rows + [('Berlin, DE', '', False)])[1])
+        everywhere = [dict(name='*', country='US', place='every site', evidence='https://example.org')]
+        self.assertEqual(infer('Main office', '', {}, False, everywhere)[0], 'US')
+        self.assertEqual(infer('Toronto, Ontario, Canada', '', {}, False, everywhere)[0], 'International')
+        self.assertEqual(geography('Main office', None, everywhere)[0], 'Unknown', 'an employer-wide row is the last resort only')
 
 
 class Store(unittest.TestCase):
@@ -181,6 +208,14 @@ class Store(unittest.TestCase):
                 dict(posting_id='2', description=text, requisition='2', location=None if text is None else 'HQ', explicit_us=text and True))
         rows = [tuple(r) for r in self.d.execute('select us,geo_evidence,event from jobs order by pid')]
         self.assertEqual(rows, [(1, 'location text', 'existing'), (1, 'portal country field', 'existing')])
+
+    def test_a_stored_unknown_place_is_solved_by_a_later_job(self):
+        place = lambda: self.d.execute("select geo,geo_evidence,us from jobs where pid='1'").fetchone()
+        self.scan(ny(2026, 12, 12, 9), dict(posting_id='1', location='North yard'))
+        self.assertEqual(place()[0], 'Unknown')
+        self.scan(ny(2026, 12, 13, 9), dict(posting_id='1', location='North yard'), dict(posting_id='2', location='North yard', explicit_us=True))
+        self.assertEqual((place()[0], place()[2]), ('US', 1))
+        self.assertIn('other jobs of this portal', place()[1])
 
     def test_an_empty_board_needs_a_stated_total_of_zero(self):
         self.scan(ny(2026, 12, 12, 9))

@@ -2,7 +2,7 @@
 import argparse,json,os,sqlite3,subprocess,sys,shutil,tempfile,zipfile,hashlib
 from pathlib import Path
 from datetime import datetime,timezone
-from contextlib import closing
+from contextlib import closing,contextmanager
 
 ROOT=Path(__file__).resolve().parent
 os.chdir(ROOT)
@@ -169,6 +169,27 @@ def parity():
             overlap=subprocess.run([str(EXE),'ingest','overlap'],env=v,capture_output=True,text=True)
             require(overlap.returncode!=0 and 'overlapping execution' in overlap.stderr,'Overlapping execution not rejected')
     print('Rust parity and recovery passed.')
+@contextmanager
+def alone(path,why):
+    """Hold an OS lock while this process works. Windows and Linux both drop it when the process ends."""
+    with open(path,'a+b') as lock:
+        try:
+            if os.name=='nt':
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError:raise SystemExit(why) from None
+        yield
+def personal(a,base,env):
+    """Match against the resume when there is one, then write the reports."""
+    resume=a.resume or os.getenv('SCOUT_RESUME') or (ROOT/'private'/'resume.md' if (ROOT/'private'/'resume.md').exists() else None)
+    run(PY,'fields.py',env=env)
+    if resume:run(PY,'match.py',str(resume),str(base),env=env)
+    else:print('No personal shortlist: give the resume with --resume FILE.md or save it as private/resume.md')
+    run(PY,'report.py',env=env)
 def live(a):
     require(a.folder.isascii() and a.folder.replace('-','').replace('_','').isalnum(),'Invalid folder name')
     base=OUT/a.folder
@@ -178,6 +199,11 @@ def live(a):
     if a.action=='report':
         require(Path(env['SCOUT_DB']).exists(),'No live history')
         run(PY,'report.py',env=env)
+        return
+    if a.action=='match':
+        require(Path(env['SCOUT_DB']).exists(),'No live history')
+        run(PY,'history.py','locate',env=env)
+        personal(a,base,env)
         return
     if a.action=='compare-live':
         env['SCOUT_METRICS']=str(base/'http.json')
@@ -196,23 +222,15 @@ def live(a):
         args=[PY,'reference.py']
     log=base/(key+'.log')
     print('Collection ID',key,' | diagnostic log',log)
-    # Hold an OS lock only while this process is running.
-    with open(base/'writer.lock','a+b') as lock:
-        if os.name=='nt':
-            import msvcrt
-            lock.seek(0)
-            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
-        else:
-            import fcntl
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+    # Two copies of JobScout on one computer would together exceed the request limits of a portal.
+    with alone(base/'writer.lock','Another run is using '+str(base)),alone(Path(tempfile.gettempdir())/'jobscout-portals.lock','Another JobScout copy is reading the portals. Start again when it has finished.'):
         with log.open('ab') as out:
             print('>',*args,flush=True)
             failed=subprocess.run(args,env=env,stderr=out).returncode
         # One blocked employer must not hide the others. Report what was stored, then fail.
         require(Path(env['SCOUT_DB']).exists(),'Nothing collected. See '+str(log))
         run(PY,'history.py','shortlist',env=env)
-        run(PY,'fields.py',env=env)
-        run(PY,'report.py',env=env)
+        personal(a,base,env)
         run(PY,'coverage.py',env=env)
         with (base/'recent.jsonl').open('wb') as out:
             run(PY,'history.py','recent',env=env,stdout=out)
@@ -223,12 +241,13 @@ def live(a):
     if failed:raise SystemExit('Some employers failed. See the Failures sheet and '+str(log))
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action',choices=['integrity','demo','build','parity','collect','reference','report','compare-live'])
+    parser.add_argument('action',choices=['integrity','demo','build','parity','collect','reference','match','report','compare-live'])
     parser.add_argument('--run-id')
     parser.add_argument('--boards',action='store_true',help='also read every full board in employers.json')
     parser.add_argument('--browser',action='store_true',help='also probe one known page on the other portals')
     parser.add_argument('--only',metavar='IDS',help='limit the collection to these employer IDs, such as 5,10')
     parser.add_argument('--folder',default='live',help='folder under runs/ for the databases and reports, default live')
+    parser.add_argument('--resume',metavar='FILE',help='resume in Markdown for the personal shortlist. It stays on this computer.')
     parser.add_argument('--strict',action='store_true',help='also report exact timestamps of the last 24 hours')
     a=parser.parse_args()
     if a.action in ['integrity','demo','build','parity']:globals()[a.action]()

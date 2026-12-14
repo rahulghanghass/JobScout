@@ -10,5 +10,16 @@
  {"i": 81, "name": "Southwest Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
  {"i": 81, "name": "Central-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
  {"i": 81, "name": "South Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
- {"i": 81, "name": "Far South Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"}
+ {"i": 81, "name": "Far South Side-*", "place": "Chicago, Illinois", "country": "US", "evidence": "https://www.cps.edu/sites/ara/northwest-side-region/", "verified": "2026-12-13"},
+ {"i": 5, "name": "*", "place": "more than 50 hospital campuses and hundreds of care sites in nine states", "country": "US", "evidence": "https://www.adventhealth.com/who-we-are", "verified": "2026-12-14"},
+ {"i": 47, "name": "*", "place": "Utah, Idaho, Nevada, Colorado, Montana and Wyoming", "country": "US", "evidence": "https://www.intermountainhealth.org/about", "verified": "2026-12-14"},
+ {"i": 45, "name": "*", "place": "southwest Michigan", "country": "US", "evidence": "https://www.bronsonhealth.com/", "verified": "2026-12-14"},
+ {"i": 62, "name": "*", "place": "New York City, Westchester and the Hudson Valley", "country": "US", "evidence": "https://montefioreeinstein.org/patient-care/locations", "verified": "2026-12-14"},
+ {"i": 75, "name": "*", "place": "northern Delaware and the surrounding area, with a hospital in Elkton, Maryland", "country": "US", "evidence": "https://christianacare.org/us/en/facilities", "verified": "2026-12-14"},
+ {"i": 28, "name": "*", "place": "Richmond, South Hill and Tappahannock, Virginia", "country": "US", "evidence": "https://careers.vcuhealth.org/us/en/locations", "verified": "2026-12-14"},
+ {"i": 86, "name": "*", "place": "Pittsburgh, Bradford, Greensburg, Johnstown and Titusville, Pennsylvania", "country": "US", "evidence": "https://www.pitt.edu/about/regional-campuses", "verified": "2026-12-14"},
+ {"i": 18, "name": "William & Mary*", "place": "Williamsburg, Virginia", "country": "US", "evidence": "https://www.vims.edu/about/contact_visit/campuses/", "verified": "2026-12-14"},
+ {"i": 18, "name": "Virginia Institute of Marine Science*", "place": "Gloucester Point, Virginia", "country": "US", "evidence": "https://www.vims.edu/about/contact_visit/campuses/", "verified": "2026-12-14"},
+ {"i": 59, "name": "Medical Center*", "place": "4000 Reservoir Road NW, Washington, DC", "country": "US", "evidence": "https://gumc.georgetown.edu/how-to-get-here/", "verified": "2026-12-14"},
+ {"i": 59, "name": "500 First St NW*", "place": "500 First Street NW, Washington, DC", "country": "US", "evidence": "https://www.law.georgetown.edu/about/visit-campus/", "verified": "2026-12-14"}
 ]

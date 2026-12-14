@@ -1,21 +1,26 @@
 """Derived fields for later resume matching. Every value is a verbatim line or sentence of the stored
 description, so an absent field means "not stated" and never "not required". The description itself is not changed."""
 import json, re, sys
+from pathlib import Path
 
 # Raise this when a rule below changes, so that stored rows are derived again.
-RULES = 'v1'
+RULES = 'v3'
 FIELDS = ('responsibilities', 'mandatory_qualifications', 'preferred_qualifications', 'education', 'experience',
     'technical_skills', 'industry_experience', 'citizenship', 'clearance', 'work_authorization', 'sponsorship')
 
 # Headings are compared without punctuation. The first match wins, and '' ends a section.
 HEADINGS = [(name, re.compile(rx, re.I)) for name, rx in [
-    ('preferred_qualifications', r'(preferred|desired|nice to have|bonus|pluses)\b.*|.*\b(preferred|desired) (qualifications?|skills|experience|education).*|.*(nice to have|a plus)'),
+    ('preferred_qualifications', r'(preferred|desired|nice to have|bonus|pluses)\b.*|what we would like you to have|(education|experience)[/ a-z]{0,20} preferred|.*\b(preferred|desired) (qualifications?|skills|experience|education).*|.*(nice to have|a plus)'),
     ('mandatory_qualifications', r'((minimum|required|basic|mandatory|key|job|essential) )*(qualifications?|requirements|prerequisites|skills)( (and|&) (requirements|experience|skills|qualifications))?|'
-        r'(minimum|required|basic|mandatory) .{0,60}|you (should|must) have|what (you will|you.ll|you) (need|bring)|what we.re looking for|who you are|'
-        r'knowledge,? skills,?( and| &)? abilities.*|(education|experience)( (and|&|or) (education|experience))?( requirements?)?'),
+        r'(minimum|required|basic|mandatory) .{0,50}\b(qualifications?|requirements?|skills|experience|education|abilities|criteria)( required)?|you (should|must) have|what (you will|you.ll|you) (need|bring)|what we.re looking for|who you are|'
+        r'knowledge,? skills,?( and| &)? abilities.*|(skills|knowledge) (and|&) (abilities|competency)|(position|employment) qualifications|requirements/qualifications|'
+        r'qualifications, experience,? and skills|skills/experience requirements|education,? (certification )?& (requirements|experience)|(experience|education)(/training)? required|work experience|'
+        r'(the )?(qualifications|skills|experience|knowledge|requirements)\b.{0,30}\b(we.re|we are|you|needed)\b.{0,40}|your qualifications should include|what we require|'
+        r'what (you.ll|you will|you) (bring|need)\b.*|what .{0,30}\byou (need|should have|should know)|to be considered for this role, you must have.*|(education|experience)( (and|&|or) (education|experience))?( requirements?)?'),
     ('responsibilities', r'((key|primary|essential|principal|main|core|major|job|position) )*(responsibilities|duties|functions)( (and|&) (responsibilities|duties))?( include)?|'
+        r'job responsibility|(general|daily|what your) .{0,20}responsibilities( will be)?|(ada )?essential (job )?(functions|statements)|the work itself|what you drive at .*|what you.ll be doing|you are responsible for|'
         r'(you will|you.ll|what you will do|what you.ll do|scope of duties|position duties include|in this role.{0,20}|day to day)'),
-    ('', r'(about|why|what we offer|what.s in it|what.s in there|you will get|benefits?|compensation|pay|salary|conditions of employment|physical|working conditions|work environment|how to apply|'
+    ('', r'what we (can|have to) offer|what we bring.*|how you.ll work|how we.ll have your back|this position offers|.{0,40}\bbenefits? (package|plans?|include|program)\b.*|(about|why|what we offer|what.s in it|what.s in there|you will get|benefits?|compensation|pay|salary|conditions of employment|physical|working conditions|work environment|how to apply|'
         r'equal|commitment to|additional|our |the opportunity|overview|location|schedule|perks|special instructions|background|privacy|position summary|job summary|job description|description|summary|'
         r'other details|how we work|education benefits|department|worker sub|job family|application)\b.*'),
 ]]
@@ -31,10 +36,11 @@ PATTERNS = {name: re.compile(rx, re.I) for name, rx in {
 }.items()}
 # Equal opportunity text lists citizenship and similar words as protected traits, not as requirements.
 EQUAL = re.compile(r'\b(discriminat\w+|equal (employment )?opportunit\w+|protected (veteran|class|characteristic|status)|without regard|regardless of|sexual orientation|national origin)\b', re.I)
-# shortcut: a fixed list of common terms, replace it when resume matching defines its own vocabulary.
-SKILLS = re.compile(r'(?<![\w.])(Python|SQL|Java|JavaScript|TypeScript|C\+\+|C#|Scala|MATLAB|SAS|SPSS|Stata|Tableau|Power BI|Looker|Excel|Snowflake|'
-    r'Databricks|Spark|Hadoop|Airflow|dbt|AWS|Azure|GCP|Kubernetes|Docker|Terraform|Linux|Git|React|Angular|Node\.js|\.NET|SAP|Salesforce|Workday|Oracle|PeopleSoft|'
-    r'NetSuite|QuickBooks|ServiceNow|Jira|AutoCAD|SolidWorks|Revit|PLC|Epic|Cerner|TensorFlow|PyTorch|Machine Learning|ETL|REST APIs?)(?![\w+#])')
+# "Minimum of 5 years of experience" and "SQL is a plus" are requirements and no headings.
+STATEMENT = re.compile(r'\d ?\+|\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b.{0,12}\byears?\b|\b(is|are|would be|as) (an? )?(strong )?(plus|preferred|desired|bonus|nice to have|required)\b', re.I)
+# The same word list that match.py scores with.
+CONFIG = json.loads(Path('matching.json').read_text(encoding='utf-8'))
+SKILLS = re.compile('|'.join(f'(?:{rx})' for rx in CONFIG['skills'].values()), re.I)
 
 
 def extract(text):
@@ -51,7 +57,7 @@ def extract(text):
         bare = line.strip(' :*•-–#\t').replace('’', "'")
         if not bare:
             continue
-        head = next((name for name, rx in HEADINGS if len(bare) <= 70 and not bare.endswith('.') and rx.fullmatch(bare)), None)
+        head = next((name for name, rx in HEADINGS if len(bare) <= 70 and not bare.endswith('.') and not STATEMENT.search(bare) and rx.fullmatch(bare)), None)
         if head is not None:
             section = head
             continue

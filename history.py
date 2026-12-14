@@ -6,7 +6,7 @@ from itertools import islice
 from html.parser import HTMLParser
 from legacy import feed,clock
 from identity import clean_url,identify
-from rules import eastern,geography,hiring,publication,recent,CLASSES
+from rules import eastern,geography,hiring,infer,learn,publication,recent,CLASSES
 from urllib.parse import urlsplit
 
 def read(path):
@@ -140,6 +140,14 @@ def stated_us(r):
     if r['geo'] is None:return bool(r['us'])
     return r['geo'].startswith('US') if r['geo_evidence'].startswith('portal country field') else None
 
+def locate(d,i):
+    """Give unknown locations of one employer the country that its other jobs or its verified sites prove."""
+    rows=d.execute("select location,detail,geo,geo_evidence from jobs where i=? and geo_evidence like 'portal country field%'",(i,))
+    known,coded=learn([(r['location'],r['detail'],r['geo'].startswith('US')) for r in rows])
+    for r in d.execute("select pid,location,detail from jobs where i=? and geo='Unknown'",(i,)).fetchall():
+        geo,evidence=infer(r['location'],r['detail'],known,coded,places.get(i,()))
+        if geo!='Unknown':d.execute('update jobs set geo=?,geo_evidence=?,us=? where i=? and pid=?',(geo,evidence,int(geo.startswith('US')),i,r['pid']))
+
 def apply_batch(d,s):
     i=s['i']
     c=cfg[i]
@@ -259,6 +267,7 @@ def apply_batch(d,s):
                 state='removed' if p['misses'] and end-clock(p['last_seen'])>=timedelta(hours=24) else 'missing'
                 d.execute('update jobs set status=?,event=?,misses=misses+1 where i=? and pid=?',(state,state,i,pid))
                 d.execute("insert into events values(?,?,?,?,NULL)",(i,pid,stamp,state))
+        locate(d,i)
         d.execute("insert into runs values(?,?,?,?)",(i,stamp,scope,len(rows)))
 
 def latest(d):
@@ -272,7 +281,7 @@ def recent_rows(d,end):
             used.add(key)
             yield r
 def update_shortlist(d,end):
-    """Record each recent job once, so that the next day's overlapping window does not list it again."""
+    """Record each newly discovered recent job once (a recommendation is another table, in match.py), so that the next day's overlapping window does not list it again."""
     with d:
         for r in list(recent_rows(d,end)):
             # The group changes when a requisition ID turns up later. The internal ID does not.
@@ -300,6 +309,11 @@ if __name__=='__main__':
             print(f'rejected: {type(ex).__name__}: {ex}',file=sys.stderr)
             raise SystemExit(3)
     elif sys.argv[1]=='replay':replay(d)
+    elif sys.argv[1]=='locate':
+        # Apply the current location rules to stored jobs without asking any portal.
+        with d:
+            for i in cfg:locate(d,i)
+        print(dict(d.execute("select geo,count(*) from jobs where status='listed' group by geo").fetchall()))
     elif sys.argv[1] in ('recent','shortlist'):
         end=datetime.fromisoformat(sys.argv[2]) if len(sys.argv)>2 else latest(d)
         if not end or not end.tzinfo:raise ValueError('no board scan yet, or an end time without a zone')
@@ -314,4 +328,4 @@ if __name__=='__main__':
             key=(r['i'],r['group_id'],r['title'])
             if strict(r,end) and key not in used:
                 print(json.dumps(dict(r,original_eastern=eastern(clock(r['original'])).isoformat())));used.add(key)
-    else:raise SystemExit('replay | stdin | recent [ISO end] | shortlist [ISO end] | strict [ISO end]')
+    else:raise SystemExit('replay | stdin | locate | recent [ISO end] | shortlist [ISO end] | strict [ISO end]')
