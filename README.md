@@ -105,7 +105,7 @@ Only use where browser automation is permitted. Do not use a browser to work aro
 
 * employers.json is the only configuration. The Rust program contains a copy from build time and refuses a file that differs, so a change needs a rebuild.
 * robots.txt is read first. A refusal, a challenge, a disallowed path or a 403 stops that employer. A 429 stops the whole platform for the rest of the run.
-* A full scan counts only when the number of different jobs equals the stated total. Some portals shuffle jobs between pages. Their list is read up to four times until the total is reached. Anything less is an error and changes nothing.
+* A full scan counts only when the number of different jobs equals the stated total. Some portals shuffle jobs between pages. Their list is read up to eight times until the total is reached. Anything less is an error and changes nothing.
 * A partial list adds and updates jobs. It never marks a job as missing or removed.
 * Workday counts stop at 2,000. Larger boards are read group by group when two filters agree on the total.
 * At most 200 descriptions are read per employer and run, recent jobs first. Set SCOUT_MAX_DETAILS to a number from 0 to 5000 to change this. The rest follow on later runs. Stored descriptions are read again once a week.

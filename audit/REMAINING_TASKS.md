@@ -11,6 +11,10 @@ Two versions run side by side. Each has its own folder and database.
 | Employers | 10 whole boards | All employers with a supported board |
 | What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers and partial lists |
 
+Day 1 of the audited version ran on 14 December 2026, 12:01 AM to 12:13 AM New York time: 10 of 10 boards, 4,029 jobs, 438 in the US sheet. Continue with `val-day02`. Day 1 of the current version has not run yet.
+
+In the same PowerShell window, set `$env:SCOUT_MAX_DETAILS = "50"` before the command for the current version. One run then takes about two and a half hours (an estimate). With the default of 200 descriptions per employer the first runs can take more than five hours, because all Workday employers share one request every five seconds. Keep the same value for all five days.
+
 Use a new run ID each day: `val-day02`, `cal-day02` and so on. Run the two commands one after the other, not at the same time, because both read Workday. After an interruption, repeat the same command with the same ID. Do not change code, employers or settings during the five days. Pause development runs on the same portals.
 
 A day passes when:

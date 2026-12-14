@@ -175,6 +175,13 @@ class Store(unittest.TestCase):
         self.assertFalse(recent(r, ny(2026, 12, 12, 10)))
         self.assertNotIn('2026-12-12', r['dates'])
 
+    def test_our_own_us_conclusion_is_not_a_portal_statement(self):
+        for day, text in ((10, 'Do'), (11, None), (12, None)):
+            self.scan(ny(2026, 12, day, 9), dict(posting_id='1', description=text),
+                dict(posting_id='2', description=text, requisition='2', location=None if text is None else 'HQ', explicit_us=text and True))
+        rows = [tuple(r) for r in self.d.execute('select us,geo_evidence,event from jobs order by pid')]
+        self.assertEqual(rows, [(1, 'location text', 'existing'), (1, 'portal country field', 'existing')])
+
     def test_an_empty_board_needs_a_stated_total_of_zero(self):
         self.scan(ny(2026, 12, 12, 9))
         self.assertEqual(self.titles('select declared_total from board_scans'), [0])

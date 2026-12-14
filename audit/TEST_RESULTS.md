@@ -1,5 +1,35 @@
 # Test results
 
+## Development phase, 13 and 14 December 2026
+
+| Check | Result |
+|---|---|
+| cargo fmt, cargo clippy with warnings as errors | clean |
+| cargo test --locked | 42 passed |
+| Python unittest | 67 passed |
+| JobScout.cmd demo | passed: 262 jobs, 129 US, 90 groups, 25 runs, 503 events |
+| JobScout.cmd parity | passed: no difference from the Python reference, recovery included |
+| OSV scan of 272 packages | 2 unmaintained packages, no vulnerability |
+| Older live database opened by the new version | 509 stored jobs of three boards recognised, none new |
+| ZIP extracted to a folder with spaces: install, integrity, build, live run of 3 employers | all passed, build in 3 minutes. Only files in `audit` changed afterwards. |
+
+### Live runs
+
+| Run | Result |
+|---|---|
+| pilot01, all 60 supported employers, 20 descriptions each | 60 of 60, 23,696 jobs |
+| pilot01 repeated with the same ID | 13 seconds, nothing added |
+| pilot02, 17 employers | 16 of 17. Honda showed 302 of 303 jobs and was rejected. 9 new, 2 missing, 21 false "modified" (JS-32). |
+| pilot03, 4 employers after the corrections | 4 of 4, Honda 303 of 303 |
+| pilot04, Chicago Public Schools | 841 jobs, all unchanged |
+| val-day01, audited version | 10 of 10, 4,029 jobs |
+
+Two defects were found only by these live runs: JS-31 and JS-32. After JS-32 was corrected, the wrong evidence text of employer 81 was repaired in the trial database, which caused 39 one-time changes in pilot03.
+
+Simulated only: removed jobs, reposts, mass loss, jobs that receive an official number later, jobs without a page of their own, and clock changes.
+
+## Audit phase
+
 Windows 11, Python 3.12.5, rustc 1.100.1 (x86_64-pc-windows-gnu), 13 December 2026. All commands below were run during this audit.
 
 ## Before any correction (commit 3264443)

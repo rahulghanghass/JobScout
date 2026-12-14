@@ -1,18 +1,35 @@
-# Evidence and limitations | 2026-12-13
+# Evidence and limitations | 2026-12-14
 
-## Current status after the audit
+## Current status
 
-Ready for a limited supervised pilot. Details are in `audit/AUDIT_REPORT.md` and `audit/PRODUCTION_READINESS.md`.
+Ready for a limited supervised pilot. Not certified for unattended daily use, because all live evidence comes from the night of 13 to 14 December 2026.
 
-- 26 Rust and 29 Python tests pass.
-- Ten employers are read as whole boards: 80, 63, 18, 8, 31, 61, 13, 30, 68 and 89. Ten more are checked on one known page. Employers 25, 66 and 85 refused access.
-- 4,044 jobs from whole boards are stored in the live history, 438 of them in the US sheet.
-- No job met the strict 24-hour rule.
-- All live evidence comes from one day.
+### What works
 
-Everything below was written before the audit. Where it differs, the audit is correct. In particular, two-page discovery, the 19 and 16 test counts, and the refusals by employers 13, 30 and 89 are out of date.
+- All 100 pilot employers are configured: 49 with a whole board, 11 with partial retrieval, 11 with restricted access, 4 on an unsupported platform, 14 for manual review and 11 without a confirmed portal.
+- Run pilot01 read all 60 supported employers without a failure: 49 whole boards, 6 partial lists and 5 known pages. It stored 23,696 jobs in about 1 hour 40 minutes.
+- Run pilot02 read 17 of them again. It found 9 new jobs and 2 that had gone from the lists. One employer (Honda, 7) failed, was corrected and passed in pilot03.
+- The calendar shortlist held 29 US jobs after pilot01 and 34 after the later runs. No job was listed twice.
+- All 23,705 jobs have a JobScout ID. For 9 AdventHealth jobs the employer gives no number at all. They are stored, kept the same ID on the next run and are treated like any other job. Before the correction they stopped the whole AdventHealth board of about 4,000 jobs.
+- The older audited version ran day 1 of the five-day validation: 10 of 10 boards.
 
-## Validated locally and live (2026-12-13)
+### What does not work yet
+
+- **Location of Workday jobs.** 15,227 jobs have no known location, most of them on Workday, where only the job page names the country. Job pages are read a limited number per run, recent jobs first. The others follow on later runs.
+- **Dates.** Only Greenhouse states a first publication. Most portals state the start of the current posting, which can be a repost. SuccessFactors dates are not usable, so new Crocs (4) jobs appear only in New without date. The other three such boards (2, 34 and 58) are held anyway.
+- **Shared boards.** 7,044 jobs are held, because the posting names no reviewed hiring company or was not read yet. Meritor (68) stays held, because its postings name no legal employer.
+- **Partial lists.** Closed jobs on employers 60, 64, 70, 81, 82 and 86 stay listed.
+- **40 employers** cannot be read. PLATFORM_COVERAGE.md gives the reason for each.
+- **Not observed live:** a removal, which needs two runs at least 24 hours apart, a confirmed repost, and a normal weekday.
+- **Permission.** robots.txt is checked on each run, but nobody has reviewed the terms of use of the sites.
+
+Test details are in `audit/TEST_RESULTS.md`, and the open work in `audit/REMAINING_TASKS.md`.
+
+## Earlier record
+
+Everything below was written before the audit. Where it differs, the text above and the files in `audit` are correct.
+
+### Validated locally and live (2026-12-13)
 
 ### Toolchain and automated test suites
 - **Environment**: Windows x86_64, `Python 3.12.5`, `rustc 1.100.1 (20ddd0171 2026-11-25)`, `cargo 1.100.1 (3acc79c0c 2026-11-05)` (`x86_64-pc-windows-gnu` with MinGW-W64 `gcc 16.2.0`), `xlsxwriter==3.2.9`, `playwright==1.66.0`, `greenlet==3.5.6`, and Playwright Chromium.

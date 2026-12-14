@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-31 issues, all corrected. JS-19, JS-20 and JS-24 to JS-31 belong to the development phase after the audit. Each entry names what remains.
+32 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -37,6 +37,7 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-29 | Medium | Corrected | Workday limits requests across all its customers. |
 | JS-30 | Low | Corrected | The demo failed when its database already existed. |
 | JS-31 | Medium | Corrected | Jobs of the original Siemens employer were held by mistake. |
+| JS-32 | High | Corrected | Unchanged jobs were reported as modified on the next scan. |
 
 ## JS-01 (Critical)
 
@@ -344,7 +345,7 @@ Jobs without an official job number were rejected, sometimes with their whole bo
 - **Where:** history.py, src/boards.rs, src/portals.rs, legacy.py
 - **Evidence:** AdventHealth (5) lists jobs whose address ends in "_-1". The second one was taken for a repeated job and the scan of about 4,000 jobs failed.
 - **Root cause:** The posting number was required and was the only key.
-- **Impact:** @@5@@
+- **Impact:** None of AdventHealth's 4,019 jobs could be stored, although only 9 of them lack a number. All 4,019 were stored in pilot01.
 - **Correction:** identity.py finds or derives a stable key. Official numbers stay blank when the employer gives none.
 - **Status:** Corrected
 - **Regression test:** test_identity.py (13 tests) and Rust adapter tests.
@@ -368,10 +369,10 @@ The daily list used a rolling 24-hour window and exact times only.
 Some portals move jobs between pages while they are read.
 
 - **Where:** src/portals.rs
-- **Evidence:** Phenom (7) needed four passes to show all 303 jobs.
+- **Evidence:** Phenom (7) needed three passes to show all 303 jobs. In the next run four passes showed 302, and the scan failed as it should.
 - **Root cause:** The sort order is not stable on the server.
 - **Impact:** A scan could miss jobs and fail, or count one twice.
-- **Correction:** Up to four passes, joined until the stated total is reached. Anything less fails.
+- **Correction:** Up to eight passes, joined until the stated total is reached. Anything less fails.
 - **Status:** Corrected
 - **Regression test:** Rust adapter tests.
 - **Remaining limit:** More requests on such boards.
@@ -440,3 +441,16 @@ Jobs of the original Siemens employer were held by mistake.
 - **Status:** Corrected
 - **Regression test:** test_hiring_entity.
 - **Remaining limit:** Varian and other group companies stay held. They are not on the reviewed list.
+
+## JS-32 (High)
+
+Unchanged jobs were reported as modified on the next scan.
+
+- **Where:** history.py, found in the second full run
+- **Evidence:** 20 jobs of employer 81 and one of employer 4 were called modified. No stored field differed.
+- **Root cause:** When a scan did not read the country, the stored US result was used as if the portal had stated it.
+- **Impact:** False changes, and the location evidence "portal country field" for jobs placed by locations.json.
+- **Correction:** Only a country that the portal itself stated is carried to the next scan (stated_us in history.py).
+- **Status:** Corrected
+- **Regression test:** test_our_own_us_conclusion_is_not_a_portal_statement fails without the correction. Live: 841 of 841 jobs of employer 81 unchanged in run pilot04.
+- **Remaining limit:** None known.

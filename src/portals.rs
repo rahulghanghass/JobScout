@@ -238,7 +238,7 @@ pub async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
     }
     let partial = s.e.status == PARTIAL;
     let (mut all, mut seen) = (Listing::default(), HashSet::new());
-    for _ in 0..if partial { 1 } else { 4 } {
+    for _ in 0..if partial { 1 } else { 8 } {
         let one = read_once(s, &portal).await?;
         (all.total, all.pages) = (all.total.max(one.total), all.pages + one.pages);
         let mut pass = HashSet::new();
@@ -721,7 +721,7 @@ mod tests {
         // The same answers are an error for an employer whose whole board is expected.
         e.status = FULL.into();
         let mut replies = vec![status(404, &[]), html("portal=8116760768")];
-        replies.extend((0..4).flat_map(|_| [page(&["P1"]), page(&["P2"]), page(&[])]));
+        replies.extend((0..8).flat_map(|_| [page(&["P1"]), page(&["P2"]), page(&[])]));
         let r = boards::collect(&Mock::new(replies), &e, &g, FAST, &none, 200, None).await;
         assert!(format!("{:#}", r.unwrap_err()).contains("partial board: 2 of 3"));
     }
@@ -765,7 +765,7 @@ mod tests {
         let shuffled = vec![page(1), page(1), page(2), page(2), detail(), detail()];
         assert_eq!(read(4, shuffled).await.unwrap().len(), 2);
         // The same rows every time still hide the second job.
-        let stuck = (0..8).map(|_| page(1)).collect();
+        let stuck = (0..16).map(|_| page(1)).collect();
         assert!(error(read(4, stuck).await).contains("partial board: 1 of 2"));
     }
     #[tokio::test]

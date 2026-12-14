@@ -32,7 +32,7 @@ After the build succeeds, run one collection at a time.
     .\JobScout.cmd collect --run-id pilot001
     .\JobScout.cmd collect --run-id pilot001b --boards
 
-The first collect command reads two public feeds in a few seconds. With --boards it reads the boards of all supported employers. This takes hours the first time, because requests to a site are at least three seconds apart and every new job description is one request. These settings make a run smaller:
+The first collect command reads two public feeds in a few seconds. With --boards it reads the boards of all supported employers. The first runs take several hours, because requests to a site are at least three seconds apart and every new job description is one request. These settings make a run smaller:
 
     .\JobScout.cmd collect --run-id try001 --boards --only 18,61
     $env:SCOUT_MAX_DETAILS = "20"

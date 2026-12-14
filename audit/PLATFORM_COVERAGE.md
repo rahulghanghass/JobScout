@@ -23,16 +23,16 @@ The number of different jobs equals the total that the portal states. "US jobs" 
 | 80 | Flexport | Greenhouse | 227 of 227 | 115 | 227 |  |
 | 0 | Unifi Aviation, LLC | Avature | 748 of 748 | 20 | 20 |  |
 | 2 | Federal-Mogul Motorparts | SAP SuccessFactors | 96 of 96 | 0 | 0 | Yes |
-| 4 | Crocs, Inc. | SAP SuccessFactors | 509 of 509 | 359 | 20 |  |
-| 5 | Adventist Health System/Sunbelt, Inc. | Workday | 4,019 of 4,019 | 20 | 20 |  |
+| 4 | Crocs, Inc. | SAP SuccessFactors | 510 of 510 | 359 | 60 |  |
+| 5 | Adventist Health System/Sunbelt, Inc. | Workday | 4,018 of 4,018 | 40 | 40 |  |
 | 7 | HONDA DEVELOPMENT & MANUFACTURING OF AMERICA, LLC | Phenom | 303 of 303 | 0 | 0 | Yes |
-| 8 | Administrators of the Tulane Educational Fund | Oracle Recruiting Cloud | 187 of 187 | 187 | 20 |  |
+| 8 | Administrators of the Tulane Educational Fund | Oracle Recruiting Cloud | 187 of 187 | 187 | 40 |  |
 | 9 | APL Logistics Americas, Ltd. | Oracle Recruiting Cloud | 85 of 85 | 0 | 0 | Yes |
-| 10 | NORTHWELL HEALTH | Oracle Recruiting Cloud | 1,314 of 1,314 | 1,314 | 20 |  |
+| 10 | NORTHWELL HEALTH | Oracle Recruiting Cloud | 1,316 of 1,316 | 1,317 | 40 |  |
 | 11 | Shelby County Government | Oracle Recruiting Cloud | 140 of 140 | 140 | 20 |  |
 | 12 | AAA Life Insurance Company | iCIMS | 16 of 16 | 16 | 16 |  |
 | 13 | Global GP | Workday | 1,832 of 1,832 | 20 | 20 | Yes |
-| 18 | The College of William and Mary | Workday | 95 of 95 | 20 | 20 |  |
+| 18 | The College of William and Mary | Workday | 95 of 95 | 40 | 40 |  |
 | 19 | Americold Logistics LLC | Oracle Recruiting Cloud | 173 of 173 | 149 | 20 |  |
 | 22 | Visiting Nurse Service of New York | iCIMS Jibe | 194 of 194 | 194 | 194 |  |
 | 23 | Sarasota County Government | Workday | 18 of 18 | 17 | 18 |  |
@@ -43,8 +43,8 @@ The number of different jobs equals the total that the portal states. "US jobs" 
 | 30 | Detroit Diesel | Workday | 62 of 62 | 13 | 20 | Yes |
 | 31 | University of St. Thomas | iCIMS | 21 of 21 | 20 | 20 |  |
 | 33 | enFocus, Inc. | Trakstar Hire | 2, no total stated | 0 | 2 |  |
-| 34 | Travel Guard Assist | SAP SuccessFactors | 701 of 701 | 0 | 0 | Yes |
-| 37 | Community Health System | iCIMS | 158 of 158 | 20 | 20 |  |
+| 34 | Travel Guard Assist | SAP SuccessFactors | 702 of 702 | 0 | 0 | Yes |
+| 37 | Community Health System | iCIMS | 158 of 158 | 40 | 40 |  |
 | 39 | EverCommerce Solutions Inc. | Workday | 77 of 77 | 38 | 20 |  |
 | 40 | Amica Mutual Insurance Company | Workday | 23 of 23 | 20 | 20 |  |
 | 45 | Bronson Health Care Group, Inc. | Workday | 452 of 452 | 20 | 20 |  |
@@ -55,7 +55,7 @@ The number of different jobs equals the total that the portal states. "US jobs" 
 | 55 | Nordson Corporation | Workday | 243 of 243 | 133 | 20 |  |
 | 58 | Bunge North America, Inc. | SAP SuccessFactors | 775 of 775 | 0 | 0 | Yes |
 | 59 | Georgetown University | Workday | 121 of 121 | 20 | 20 |  |
-| 61 | Springs Window Fashions | iCIMS | 22 of 22 | 16 | 20 |  |
+| 61 | Springs Window Fashions | iCIMS | 22 of 22 | 18 | 22 |  |
 | 62 | Montefiore Medical Center | Workday | 333 of 333 | 20 | 20 |  |
 | 65 | Premier Bankcard LLC | Workday | 59 of 59 | 20 | 20 | Yes |
 | 68 | Meritor Heavy Vehicle Systems | Oracle Recruiting Cloud | 1,033 of 1,033 | 0 | 0 | Yes |
@@ -67,7 +67,7 @@ The number of different jobs equals the total that the portal states. "US jobs" 
 | 83 | Eisai Inc. | Workday | 56 of 56 | 21 | 20 |  |
 | 84 | Ally Bank | Workday | 68 of 68 | 20 | 20 |  |
 | 88 | Choctaw Nation of Oklahoma | Oracle Recruiting Cloud | 131 of 131 | 131 | 20 |  |
-| 89 | Siemens Healthcare Diagnostics | Workday | 544 of 544 | 0 | 20 | Yes |
+| 89 | Siemens Healthcare Diagnostics | Workday | 544 of 544 | 16 | 40 | Yes |
 
 ## Partial lists
 
@@ -76,11 +76,11 @@ The portal shows fewer jobs than it states, or its total looks like a display li
 | ID | Employer | Platform | Jobs | US jobs | Descriptions read | Under review |
 |---:|---|---|---:|---:|---:|---|
 | 60 | Temple University--A Commonwealth University | Taleo | 87 of 102 | 87 | 20 |  |
-| 64 | City of Hope National Medical Center | City of Hope site | 530 of 531 | 20 | 20 |  |
+| 64 | City of Hope National Medical Center | City of Hope site | 531 of 533 | 60 | 60 |  |
 | 70 | Dallas Independent School District | Taleo | 491 of 521 | 476 | 20 |  |
-| 81 | Chicago Public Schools | Taleo | 841 of 927 | 834 | 20 |  |
+| 81 | Chicago Public Schools | Taleo | 841 of 927 | 835 | 80 |  |
 | 82 | University of Colorado | Avature | 100 of 100 | 20 | 20 |  |
-| 86 | University of Pittsburgh | Taleo | 183 of 206 | 0 | 20 |  |
+| 86 | University of Pittsburgh | Taleo | 183 of 206 | 0 | 40 |  |
 
 One known page only: 14 University of New Mexico (Cornerstone), 27 Massachusetts Bay Transportation Authority (GovernmentJobs / NEOGOV), 38 Lehigh University (PageUp classic), 67 Polyplex USA (UKG Pro), 74 The Cellular Connection (Dayforce).
 

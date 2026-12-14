@@ -132,8 +132,13 @@ def original(s,end):
     return None
 
 # Field sent by the board scan, column that keeps it when the scan did not read it.
-KEPT=dict(location='location',explicit_us='us',requisition='req',apply='apply',date_label='date_label',department='department',
+KEPT=dict(location='location',requisition='req',apply='apply',date_label='date_label',department='department',
     employment_type='employment',work_arrangement='arrangement',entity='entity')
+
+def stated_us(r):
+    """The country answer the portal itself gave for a stored job, or None. `us` is our own conclusion."""
+    if r['geo'] is None:return bool(r['us'])
+    return r['geo'].startswith('US') if r['geo_evidence'].startswith('portal country field') else None
 
 def apply_batch(d,s):
     i=s['i']
@@ -179,6 +184,7 @@ def apply_batch(d,s):
             unread=bool(board and x.get('description') is None)
             if board and prior:
                 x=dict(x,**{k:prior[col] for k,col in KEPT.items() if x.get(k) is None})
+                if x.get('explicit_us') is None:x['explicit_us']=stated_us(prior)
             req=x.get('requisition') or None
             group='req:'+str(req) if req else 'post:'+pid
             if unread:desc=prior['description'] if prior else ''
