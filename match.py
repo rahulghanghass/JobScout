@@ -78,14 +78,16 @@ class Resume:
 
 NUMBER = {w: n for n, w in enumerate('one two three four five six seven eight nine ten'.split(), 1)}
 YEARS = re.compile(r'\b(\d{1,2}|' + '|'.join(NUMBER) + r')\s*(?:\(\d+\)\s*)?\+?\s*(?:(?:-|–|to)\s*\d+\s*)?\+?\s*(?:or more |plus )?(?:years?|yrs?)\b', re.I)
-HEDGED = re.compile(r'\b(preferred|preferably|desired|desirable|a plus|nice to have|bonus|ideally|an asset|helpful|advantageous)\b', re.I)
+HEDGED = re.compile(r'\b(preferred|preferably|desired|desirable|a plus|nice to have|bonus|ideally|an asset|helpful|advantageous|(is|are) valued|no (prior|previous)\b.*\brequired)\b', re.I)
 EITHER = re.compile(r'\bor\b|/|such as|e\.g\.|similar|equivalent|at least one|one of', re.I)
 GENERIC = re.compile(r'\b(relevant|related|similar|professional|progressive\w*|work(ing)?|business|analy\w+|data|report\w*|equivalent|project|technical|experience required)\b', re.I)
 # Examples and "familiarity with" leave room for an equivalent, so a missing one is a question and no refusal.
-LOOSE = re.compile(r'such as|e\.g\.|similar|equivalent|\betc\b|familiar|exposure|understanding of', re.I)
+LOOSE = re.compile(r'such as|e\.g\.|similar|equivalent|\betc\b|familiar|exposure|understanding of|\bknowledge\b', re.I)
 NOISE = re.compile(r'\bbenefits?\b|insurance (plan|coverage)|paid (time|holidays)|401|equal opportunity|qualified applicants|sponsorship|encouraged to apply|background check|salary|per hour|pay (range|rate)|competitive', re.I)
 SOFT = re.compile(r'communicat|interpersonal|detail|team|organi[sz]|self[- ]|motivat|multi-?task|priorit|deadline|independent|problem[- ]solv|critical think|curio|adapt|flexib|'
     r'integrity|attitude|collaborat|judg|initiative|leadership|fast[- ]paced|relationship|accura|time management|ambigu|eligib|authori|physical|lift|travel|background check|drug', re.I)
+# Conditions of the job that only the person can confirm. Personal traits such as teamwork are not listed.
+CONDITION = re.compile(r'physical|\blift|travel|background check|drug|weekend|evening|overtime', re.I)
 REFUSED = [re.compile(rx, re.I) for rx in (
     r'\b(no|not|unable|cannot|can.t|won.t|without|nor)\b[^.;]{0,80}\b(sponsor(ship|ed|ing)?|immigration support)\b(?! (project|program|research|event))',
     r'\b(sponsorship|visa sponsor\w*)\b[^.;]{0,60}\b(not|unavailable|no longer|only be open to current)\b',
@@ -120,6 +122,12 @@ def sentences(lines):
 
 # A field of work that "relevant experience in ..." asks for by name.
 FIELD = re.compile(r'\b(accounting|financ(?:e|ial)|audit|tax|marketing|sales|human resources|engineering|nursing|clinical|legal|insurance|teaching|underwriting|construction|supply chain|procurement|cyber)', re.I)
+
+# Wording that accepts any professional experience for the years.
+OPEN = re.compile(r'\bor (a )?(closely )?related\b|\brelated field|\bor similar|\bcomparable|\bclosely related|\bequivalent|\banalytical role', re.I)
+# Years in a profession that needs a licence: "as a Registered Nurse", "nursing experience".
+PROFESSION = r'(?:registered nurse|rn|lpn|nurse practitioner|nurse|physician|pharmacist|dentist|attorney|lawyer|therapist|social worker|electrician|plumber|certified public accountant|cpa)'
+LICENSED = re.compile(rf'\bas an? (?:[\w-]+ ){{0,3}}{PROFESSION}\b|\b{PROFESSION} experience\b|\b(?<!skilled )nursing\b(?! (?:home|facilit|informatics|attendant))', re.I)
 
 
 def firm(s):
@@ -173,21 +181,33 @@ def screen(resume, f, text):
         wanted = years(s)
         if WITHOUT_DEGREE.search(s) and (degree or s not in stated) or s in degree and reached and wanted and min(wanted) > have:
             wanted = []
-        if wanted and re.search(r'experience|background|work|practice|in a\b|as a', s, re.I):
-            need = min(wanted)
+        if wanted and re.search(r'experience|background|work|practice|years in\b|in a\b|as a', s, re.I):
+            # "5 years in security, including 3 years in a hospital" asks for 5 years.
+            part = re.search(r'\b(includ\w+|of which|with (at least|a minimum))\b', s, re.I) and not re.search(DEGREE, s, re.I)
+            need = max(wanted) if part else min(wanted)
             if need > have:
                 failed.append(f'needs {need} years, the resume shows {have:.1f}: "{short(s)}"')
                 continue
+            rest = s
             if re.search(DEGREE, s, re.I):
                 # "Degree in marketing or accounting and 2 years in reporting" asks for years in reporting.
-                rest = s[YEARS.search(s).end():]
+                rest = re.split(DEGREE, s[YEARS.search(s).end():], flags=re.I)[0]
                 named, kinds = ({k: x for k, x in part.items() if {**SKILLS, **DUTIES}[k].search(rest)} for part in (named, kinds))
-            months = [x[3] for x in {**named, **kinds}.values()]
-            if months:
-                best = (max if EITHER.search(s) or not named else min)(x[3] for x in (named or kinds).values()) / 12
+            pick = max if EITHER.search(s) or not named else min
+            systems = [x[0] for k, x in named.items() if k not in CONFIG['fields']]
+            if LICENSED.search(rest) and not resume.find(LICENSED)[0]:
+                # "As a nurse or in a related field" may be open to others. Only a person can tell.
+                (unproven if OPEN.search(rest) or 'and/or' in rest else failed).append(f'needs {need} years in a licensed profession: "{short(s)}"')
+            elif OPEN.search(rest):
+                if missing := [k for k, x in named.items() if not x[0]]:
+                    notes.append(f'{", ".join(missing)} not shown in the resume: "{short(s)}"')
+            elif systems and not pick(systems) and not LOOSE.search(s):
+                failed.append(f'needs {need} years with a system that the resume does not show: "{short(s)}"')
+            elif named or kinds:
+                best = pick(x[3] for x in (named or kinds).values()) / 12
                 if best < need:
-                    (failed if named and not best and not LOOSE.search(s) else unproven).append(f'needs {need} years of it, the resume shows {best:.1f}: "{short(s)}"')
-            elif asked := FIELD.findall(s[YEARS.search(s).end():]):
+                    unproven.append(f'needs {need} years of it, the resume shows {best:.1f}: "{short(s)}"')
+            elif asked := FIELD.findall(rest[YEARS.search(rest).end():] if rest is s else rest):
                 best = max(resume.find(re.compile(rf'\b{x}', re.I))[3] for x in asked) / 12
                 if best < need:
                     unproven.append(f'needs {need} years of {" or ".join(dict.fromkeys(x.lower() for x in asked))}, the resume shows {best:.1f}: "{short(s)}"')
@@ -203,11 +223,16 @@ def screen(resume, f, text):
         elif re.search(DEGREE, s, re.I) and NAMED_FIELD.search(s) and not OWN_FIELD.search(s):
             failed.append(f'degree in another field: "{short(s)}"')
         if LICENCE.search(s) and not any(re.search(re.escape(LICENCE.search(s)[0]), c, re.I) for c in resume.certificates):
-            (unproven if EITHER.search(s) else failed).append(f'{LICENCE.search(s)[0]} not in the resume: "{short(s)}"')
+            (unproven if EITHER.search(s) or re.search(r'knowledge of[^,;]*$', s[:LICENCE.search(s).start()], re.I) else failed).append(f'{LICENCE.search(s)[0]} not in the resume: "{short(s)}"')
         if re.search(r"driver.?s licen[sc]e", s, re.I):
             notes.append('a driver license is required')
-        if s in stated and not (named or kinds or wanted or re.search(DEGREE, s, re.I) or SOFT.search(s)) and len(s.split()) > 2:
-            notes.append(f'check yourself: "{short(s, 110)}"')
+        if s not in stated:
+            continue
+        # The fields named beside a degree are fields of study.
+        if (missing := [k for k, x in kinds.items() if not x[0]]) and (wanted or not re.search(DEGREE, s, re.I)):
+            notes.append(f'{", ".join(missing)} not shown in the resume: "{short(s)}"')
+        elif not (named or kinds or wanted or re.search(DEGREE, s, re.I) or SOFT.search(s) and not CONDITION.search(s)) and len(s.split()) > 2:
+            notes.append(f'not confirmed: "{short(s)}"')
     return list(dict.fromkeys(failed)), list(dict.fromkeys(unproven)), list(dict.fromkeys(notes))
 
 
@@ -332,7 +357,7 @@ def evaluate(resume, job):
     # An open question matters only where the score is high enough or unknown.
     low = total is not None and total < CONFIG['minimum']
     outcome = 'rejected' if failed else 'below minimum' if low else 'review' if unproven else 'qualified'
-    return dict(outcome=outcome, score=total, reasons=reasons, problems=failed + unproven, notes=notes[:6], stated=quote if not refusal else '')
+    return dict(outcome=outcome, score=total, reasons=reasons, problems=failed + unproven, notes=notes, stated=quote if not refusal else '')
 
 
 def same_company(a, b):
@@ -355,20 +380,38 @@ def sponsorship(job, stated=''):
 # ---------------------------------------------------------------- run
 
 
+words = lambda s: ' ' + ' '.join(re.findall(r'[^\W_]+', s.lower())) + ' '
+LISTS = {k: [words(x) for x in CONFIG[k]] for k in ('titles', 'not_titles', 'unrelated')}
+# Names of one or two letters, such as R or C++, say nothing in a title.
+LISTS['related'] = [w for x in (*CONFIG['related'], *CONFIG['skills'], *CONFIG['duties']) if len(w := words(x)) > 4]
+
+
+def listed(title, name):
+    t = words(title)
+    return any(x in t for x in LISTS[name])
+
+
 def wanted(title):
     """Title on the list in matching.json. The same rule decides in boards.rs what is read first."""
-    words = lambda s: ' ' + ' '.join(re.findall(r'[^\W_]+', s.lower())) + ' '
-    t = words(title)
-    return any(words(x) in t for x in CONFIG['titles']) and not any(words(x) in t for x in CONFIG['not_titles'])
+    return listed(title, 'titles') and not listed(title, 'not_titles')
+
+
+def relevant(title):
+    """False only for a clearly unrelated occupation. An unknown title stays, and so does one that names a listed
+    title, skill, duty or kind of office work. boards.rs applies the same rule before it reads a description."""
+    return wanted(title) or listed(title, 'related') or not listed(title, 'unrelated')
 
 
 def run(d, resume):
-    """Evaluate every listed US job with a description once per text, resume and rule set."""
+    """Evaluate every listed US job with a description and a relevant title once per text, resume and rule set."""
     rules = hashlib.sha256(repr(resume.lines).encode() + b''.join(Path(p).read_bytes() for p in ('match.py', 'fields.py', 'matching.json', 'sponsors.json'))).hexdigest()[:16]
     with d:
         d.execute('create table if not exists matches(i INTEGER,pid TEXT,version TEXT,outcome TEXT,score INTEGER,result TEXT,PRIMARY KEY(i,pid))')
-        d.execute('create table if not exists recommended(i INTEGER,pid TEXT,group_id TEXT,title TEXT,score INTEGER,at TEXT,PRIMARY KEY(i,pid))')
-        rows = d.execute("""select * from active_us j where description<>'' and not exists
+        for table in DELIVERED.values():
+            d.execute(f'create table if not exists {table}(i INTEGER,pid TEXT,group_id TEXT,title TEXT,score INTEGER,at TEXT,PRIMARY KEY(i,pid))')
+        d.create_function('relevant', 1, relevant)
+        d.execute('delete from matches where exists (select 1 from jobs j where j.i=matches.i and j.pid=matches.pid and not relevant(j.title))')
+        rows = d.execute("""select * from active_us j where description<>'' and relevant(title) and not exists
             (select 1 from matches m where m.i=j.i and m.pid=j.pid and m.version=?||j.digest)""", (rules,)).fetchall()
         for r in rows:
             x = evaluate(resume, r)
@@ -376,21 +419,39 @@ def run(d, resume):
     return len(rows)
 
 
-def shortlist(d, end):
-    """Qualified jobs published in the calendar window that no earlier shortlist delivered, best first."""
+# One list for the calendar window and one for everything else that qualifies, each with its own delivery record.
+DELIVERED = {True: 'recommended', False: 'recommended_undated'}
+
+
+def stamp(end, inside):
+    """What one file covers: a scan for the dated list, a New York day for the other one."""
+    from rules import eastern
+    return end.isoformat() if inside else f'{eastern(end):%Y-%m-%d}'
+
+
+def shortlist(d, end, inside=True):
+    """Qualified jobs that no earlier file of this kind delivered, best first. Inside: published in the calendar window."""
     from history import recent_rows
-    out = []
-    for r in recent_rows(d, end):
-        m = d.execute("select score,result from matches where i=? and pid=? and outcome='qualified'", (r['i'], r['pid'])).fetchone()
-        # A repost of the same requisition and title was delivered too.
-        told = d.execute('select 1 from recommended where i=? and (pid=? or group_id=? and title=?) and at<>?',
-                         (r['i'], r['pid'], r['group_id'], r['title'], end.isoformat())).fetchone()
-        if m and not told:
-            out.append((m['score'], r, json.loads(m['result'])))
+    window = {(r['i'], r['group_id'], r['title']): r for r in recent_rows(d, end)}
+    out, seen = [], set()
+    for r in d.execute("select j.*,m.score points,m.result from active_us j join matches m using(i,pid) where m.outcome='qualified' order by m.score desc,j.i,j.pid"):
+        key = (r['i'], r['group_id'], r['title'])
+        if (key in window) is not inside or key in seen:
+            continue
+        # A repost of the same requisition and title was delivered too. A job of the dated list does not return in the other one.
+        told = lambda table, at: d.execute(f'select 1 from {table} where i=? and (pid=? or group_id=? and title=?) and at<>?',
+                                           (r['i'], r['pid'], r['group_id'], r['title'], at)).fetchone()
+        if not told(DELIVERED[inside], stamp(end, inside)) and (inside or not told(DELIVERED[True], '')):
+            seen.add(key)
+            out.append((r['points'], r, json.loads(r['result'])))
     return sorted(out, key=lambda x: (-x[0], x[1]['company'], x[1]['title']))
 
 
-COLUMNS = ['Job title', 'Company', 'Location', 'Posted date', 'Match score and reasons', 'H-1B sponsorship evidence', 'Application link']
+COLUMNS = ['Company or Organization', 'Job Title', 'Job Link', 'Matching Level', 'Sponsorship', 'Location', 'Minimum Qualifications Match']
+
+
+def level(points):
+    return next(name for least, name in ((95, 'Exceptional'), (90, 'Very strong'), (85, 'Strong'), (80, 'Suitable')) if points >= least) + f' ({points})'
 
 
 def write(path, rows, end):
@@ -403,16 +464,19 @@ def write(path, rows, end):
     head, body, link = (w.add_format(dict(valign='top', text_wrap=True, font_name='Calibri', font_size=11, **kw)) for kw in
         (dict(bold=True, bg_color='#143049', font_color='white'), {}, dict(font_color='#0060A5', underline=True)))
     t.write_row(0, 0, COLUMNS, head)
-    for col, width in enumerate((34, 26, 26, 14, 80, 60, 30)):
+    for col, width in enumerate((28, 36, 44, 18, 60, 26, 70)):
         t.set_column(col, col, width)
     for n, (points, r, x) in enumerate(rows, 1):
-        why = '\n'.join([f'{points} of 100', *x['reasons'], *(f'Check: {c}' for c in x['notes'])])
-        t.write_row(n, 0, [r['title'], r['entity'] or r['company'], r['location'], r['posted_day'], why, sponsorship(r, x['stated'])], body)
-        t.write_url(n, 6, r['apply'] or r['detail'], link, 'Open application page')
-        t.set_row(n, min(400, 16 * (2 + sum(1 + len(s) // 80 for s in why.split('\n')))))
+        minimum = '\n'.join(x['problems'] + x['notes']) or 'All stated minimums met'
+        t.write_row(n, 0, [r['entity'] or r['company'], r['title'], '', level(points), sponsorship(r, x['stated']), r['location'] or 'Not stated', minimum], body)
+        if url := r['detail'] or r['apply']:
+            t.write_url(n, 2, url, link)
+        # The seven columns have no date, and an old posting must not look like a new one.
+        t.write_comment(n, 1, f"Posted {r['posted_day']}" if r['posted_day'] else 'No proven posting date')
+        t.set_row(n, min(400, 16 * max(6, 1 + sum(1 + len(s) // 70 for s in minimum.split('\n')))))
     if not rows:
         t.merge_range(1, 0, 1, 6, f"No new job reached {CONFIG['minimum']} points and passed every mandatory check up to {eastern(end):%Y-%m-%d %H:%M} New York time.", body)
-    t.freeze_panes(1, 1)
+    t.freeze_panes(1, 2)
     t.autofilter(0, 0, max(len(rows), 1), 6)
     t.set_landscape()
     t.fit_to_pages(1, 0)
@@ -420,15 +484,15 @@ def write(path, rows, end):
     os.replace(part, path)
 
 
-def deliver(d, path, end):
-    """A job counts as recommended only once it stands in a finished shortlist file."""
-    rows = shortlist(d, end)
+def deliver(d, path, end, inside=True):
+    """A job counts as delivered only once it stands in a finished file."""
+    rows, table, at = shortlist(d, end, inside), DELIVERED[inside], stamp(end, inside)
     write(path, rows, end)
     with d:
-        # The same scan matched again replaces its own file, and so its own entries.
-        d.execute('delete from recommended where at=?', (end.isoformat(),))
+        # The same scan, or for the other list the same day, replaces its own file, and so its own entries.
+        d.execute(f'delete from {table} where at=?', (at,))
         for points, r, _ in rows:
-            d.execute('insert or ignore into recommended values(?,?,?,?,?,?)', (r['i'], r['pid'], r['group_id'], r['title'], points, end.isoformat()))
+            d.execute(f'insert or ignore into {table} values(?,?,?,?,?,?)', (r['i'], r['pid'], r['group_id'], r['title'], points, at))
     return rows
 
 
@@ -444,6 +508,9 @@ if __name__ == '__main__':
         raise SystemExit('no board scan yet')
     resume = Resume(Path(sys.argv[1]).read_text(encoding='utf-8-sig'), date.today())
     print('Evaluated', run(d, resume), 'new or changed jobs')
+    every, aside = d.execute('select count(*),sum(not relevant(title)) from active_us').fetchone()
+    print('Set aside', aside or 0, 'of', every, 'US jobs with a clearly unrelated title')
     # One file per scan, so that a list that was not opened yet is never overwritten by the next one.
-    path = Path(sys.argv[2]) / f'Shortlist_{eastern(end):%Y-%m-%d_%H%M}.xlsx'
-    print(len(deliver(d, path, end)), 'jobs in', path)
+    for inside, name in ((True, f'Shortlist_{eastern(end):%Y-%m-%d_%H%M}.xlsx'), (False, f'Qualified_date_not_proven_{stamp(end, False)}.xlsx')):
+        path = Path(sys.argv[2]) / name
+        print(len(deliver(d, path, end, inside)), 'jobs in', path)

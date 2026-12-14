@@ -25,8 +25,8 @@ A day passes when:
 - No job is shown as removed while it is still open.
 - Audited version: every row in Strict 24h has a Greenhouse publication time inside the 24 hours.
 - Current version: every row in Recent Postings has date evidence of class 1, 2 or 3 between 12:00 AM New York time of the previous day and the scan. Check five rows against the portal.
-- Current version: no job appears in Newly discovered on two days, and no job in two Shortlist files.
-- Current version: the mandatory requirements of every job in the Shortlist file were compared with the posting by hand.
+- Current version: no job appears in Newly discovered on two days, and no job in two Shortlist files or two Qualified_date_not_proven files.
+- Current version: the mandatory requirements of every job in both files were compared with the posting by hand.
 - Current version: no job appears twice, and no job without an official number changes its JobScout ID.
 
 The window rules are judged separately. A job can be correct in the calendar list and absent from the strict list.
@@ -35,8 +35,6 @@ Record failures as they are. Do not fill a gap with simulated data. A missed day
 
 ## 2. Decisions needed
 
-- **Jobs without a posting date.** SuccessFactors boards (2, 4, 34 and 58) and Unifi (0) give no usable date. A qualified job from them appears in the Matching sheet and never in the dated shortlist. Decide whether a newly observed one should be delivered, marked as "date not proven".
-- **Older qualified jobs.** A job published before the window that was never delivered stays in the Matching sheet only.
 - **Partial boards.** Closed jobs on partial lists stay listed. Decide whether they should expire after some days without being seen.
 
 ## 3. Development, in order

@@ -5,7 +5,7 @@ from pathlib import Path
 from xml.etree.ElementTree import fromstring
 import history, jobscout, match
 from history import apply_batch, cfg, clock, db
-from match import Resume, authorization, deliver, evaluate, readable, run, same_company, screen, shortlist, sponsorship, wanted
+from match import Resume, authorization, deliver, evaluate, level, readable, relevant, run, same_company, screen, shortlist, sponsorship, wanted
 from fields import extract
 
 RESUME = """# Sample Person
@@ -99,7 +99,11 @@ class Mandatory(unittest.TestCase):
         for line, why in [
             ('5+ years of experience in analytics', 'needs 5 years'),
             ('Minimum of seven (7) years of experience', 'needs 7 years'),
-            ('2 years of experience with AWS', 'needs 2 years of it'),
+            ('2 years of experience with AWS', 'with a system that the resume does not show'),
+            ('3 years as a Registered Nurse', 'licensed profession'),
+            ('Two years of nursing experience required', 'licensed profession'),
+            ('5 years of experience, including 1 year with SQL', 'needs 5 years'),
+            ('7+ years in digital marketing, with at least 3 years in sales', 'needs 7 years'),
             ('Proficiency in AWS and Databricks', 'Databricks, AWS not in the resume'),
             ("Bachelor's degree in Nursing", 'degree in another field'),
             ('Ph.D. in Economics required', 'doctoral degree'),
@@ -149,6 +153,32 @@ class Mandatory(unittest.TestCase):
         # "etc." makes the tools examples.
         self.assertEqual(self.outcome('2 years of experience writing code with analytic tools (SAS, SPSS, Stata, etc.)')['outcome'], 'review')
         self.assertEqual(self.outcome('Solid understanding of IFRS standards and KPIs')['outcome'], 'review')
+
+    def test_years_count_all_work_when_the_wording_is_open(self):
+        # Lines of stored postings: Flexport 8011615 (Analyst, Transportation & Supply Chain Strategy) and AAA Life 2238 (Investment and Treasury Analyst II).
+        for line in ('3–6 years of experience in supply chain analytics, transportation strategy, network design, or a closely related analytical role.',
+                     '2-3 years of experience in accounting, finance, investments, or a related field.', '2 years in insurance or comparable work'):
+            x = self.outcome(line)
+            self.assertEqual((x['outcome'], x['problems']), ('qualified', []), line)
+        self.assertEqual(self.outcome('6 years of experience in accounting or a related field')['outcome'], 'rejected', 'more than all the work shown')
+        # An area that the resume shows for fewer years is a question. Being open to others leaves a nurse line open too.
+        for line in ('2 years of experience in budget forecasting and reconciliation of payments, with Snowflake', '3 years as a Registered Nurse or in a related field'):
+            self.assertEqual(self.outcome(line)['outcome'], 'review', line)
+        self.assertEqual(self.outcome('2 years of billing experience in a skilled nursing facility')['outcome'], 'review')
+        # The open wording of the degree says nothing about the years with a system.
+        self.assertEqual(self.outcome("Bachelor's degree in business or related field and 2 years of experience with AWS")['outcome'], 'rejected')
+
+    def test_knowledge_without_evidence_is_a_question(self):
+        for line in ('Knowledge of Generally Accepted Accounting Principles (GAAP).', 'Working knowledge of AWS'):
+            self.assertEqual(self.outcome(line)['outcome'], 'review', line)
+
+    def test_every_open_point_is_named(self):
+        for line in ('Strong communication skills', 'No prior full-time experience in HR is required', "Bachelor's degree in marketing, business or a related field"):
+            self.assertEqual(self.outcome(line)['notes'], [], line)
+        for line in ('Ability to lift 50 pounds', 'Must be able to travel and work in a team', 'Must hold a notary commission'):
+            self.assertIn(line, ' '.join(self.outcome(line)['notes']))
+        many = '\n'.join(f'Must hold a local permit of type {c}' for c in 'ABCDEFGHIJ')
+        self.assertEqual(len(self.outcome(many)['notes']), 10)
 
     def test_a_preference_in_the_middle_ends_no_section(self):
         f = extract('Qualifications\nAdvanced Excel\nExperience with BI tools or SAP a plus\nStrong financial modeling skills\nPreferred: Python\nKnowledge of audits\nPreferred Qualifications\nA third language')
@@ -238,9 +268,43 @@ class Delivery(unittest.TestCase):
         with zipfile.ZipFile(path) as z:
             self.assertEqual(len([n for n in z.namelist() if 'worksheets/sheet' in n and n.endswith('.xml')]), 1)
             text = z.read('xl/sharedStrings.xml').decode()
-            self.assertEqual(match.COLUMNS, re.findall(r'<t[^>]*>([^<]*)</t>', text)[:7])
+            cells = re.findall(r'<t[^>]*>([^<]*)</t>', text)
+            self.assertEqual(cells[:7], ['Company or Organization', 'Job Title', 'Job Link', 'Matching Level', 'Sponsorship', 'Location', 'Minimum Qualifications Match'])
+            self.assertIn('All stated minimums met', cells)
+            self.assertIn('https://aa142.taleo.net/careersection/ext/jobdetail.ftl?job=1', cells)
         later = self.scan('2026-12-15T15:00:00+00:00', *jobs, ('4', 'Report Writer', JOB, 'Dec 15, 2026'))
         self.assertEqual([r['pid'] for _, r, _ in shortlist(self.d, later)], ['4'], 'delivered once only')
+
+    def test_jobs_outside_the_window_have_their_own_file_and_record(self):
+        old, new = ('2', 'Budget Analyst', JOB, 'Dec 1, 2026'), ('1', 'Data Analyst', JOB, 'Dec 14, 2026')
+        path = Path(self.folder.name) / 'b.xlsx'
+        pids = lambda end: [r['pid'] for _, r, _ in deliver(self.d, path, end, False)]
+        end = self.scan('2026-12-14T15:00:00+00:00', old, new)
+        self.assertEqual(pids(end), ['2'])
+        self.assertEqual([r['pid'] for _, r, _ in deliver(self.d, path, end)], ['1'], 'the dated list is separate')
+        # A second scan on the same day writes the day's file again, with everything in it.
+        end = self.scan('2026-12-14T20:00:00+00:00', old, new, ('3', 'Report Writer', JOB, 'Dec 2, 2026'))
+        self.assertEqual(pids(end), ['2', '3'])
+        # The next day both were delivered, and job 1, now older than the window, stood in the Shortlist.
+        end = self.scan('2026-12-17T15:00:00+00:00', old, new, ('3', 'Report Writer', JOB, 'Dec 2, 2026'))
+        self.assertEqual(pids(end), [])
+        with zipfile.ZipFile(path) as z:
+            self.assertIn('No new job', z.read('xl/sharedStrings.xml').decode())
+
+    def test_levels(self):
+        self.assertEqual([level(n) for n in (80, 84, 85, 89, 90, 94, 95, 100)],
+                         ['Suitable (80)', 'Suitable (84)', 'Strong (85)', 'Strong (89)', 'Very strong (90)', 'Very strong (94)', 'Exceptional (95)', 'Exceptional (100)'])
+
+    def test_unrelated_titles_are_stored_but_not_matched(self):
+        cases = json.loads(Path('title_cases.json').read_text('utf-8'))
+        self.assertEqual({t: relevant(t) for t in cases}, cases)
+        self.scan('2026-12-14T15:00:00+00:00', ('1', 'Data Analyst', JOB, 'Dec 14, 2026'), ('3', 'Registered Nurse', JOB, 'Dec 14, 2026'))
+        self.assertEqual(self.d.execute('select count(*) from jobs').fetchone()[0], 2)
+        self.assertEqual([r[0] for r in self.d.execute('select pid from matches')], ['1'])
+        # A result from before the filter goes away.
+        self.d.execute("insert into matches select i,'3',version,outcome,score,result from matches")
+        run(self.d, ME)
+        self.assertEqual([r[0] for r in self.d.execute('select pid from matches')], ['1'])
 
     def test_a_job_without_a_number_keeps_its_id_and_is_delivered_once(self):
         odd = ('', 'Data Analyst', JOB, 'Dec 14, 2026')

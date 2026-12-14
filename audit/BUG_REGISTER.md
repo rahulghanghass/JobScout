@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-38 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-38 to the matching phase. Each entry names what remains.
+39 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-39 to the matching phase. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -44,6 +44,7 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-36 | Medium | Corrected | Preferred qualifications counted as mandatory in descriptions without line breaks. |
 | JS-37 | High | Corrected | A preference inside a requirement made the whole requirement optional. |
 | JS-38 | High | Corrected | A posting without a recognised requirements section could pass unchecked. |
+| JS-39 | Medium | Corrected | "10 years, including 3 years as a manager" was read as a requirement of 3 years. |
 
 ## JS-01 (Critical)
 
@@ -538,3 +539,16 @@ A posting without a recognised requirements section could pass unchecked.
 - **Status:** Corrected
 - **Regression test:** test_without_a_requirements_section_nothing_is_qualified.
 - **Remaining limit:** Such jobs need a look by hand.
+
+## JS-39 (Medium)
+
+"10 years, including 3 years as a manager" was read as a requirement of 3 years.
+
+- **Where:** match.py, found by comparing outcomes before and after the new rule for years
+- **Evidence:** "10+ years of SAP functional experience, including a minimum of 3+ years leading teams" was not rejected with 3.6 years.
+- **Root cause:** Of several numbers in a sentence the smallest counted, which is right for alternatives only.
+- **Impact:** About 20 jobs stood under "below minimum" instead of "rejected". None had qualified.
+- **Correction:** With "including", "of which" or "with at least" the largest number counts, unless the sentence also names a degree.
+- **Status:** Corrected
+- **Regression test:** test_rejections.
+- **Remaining limit:** With a degree in the same sentence the smallest number still counts, so such a job may pass the check for years.

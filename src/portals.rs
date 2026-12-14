@@ -704,7 +704,7 @@ mod tests {
     async fn taleo_columns_and_encoded_description() {
         let list = ok(
             &json!({"pagingData":{"totalCount":1},"requisitionList":[{"contestNo":"P1","locationsColumns":[1],
-            "column":["Teacher","[\"Dallas-Gill Elementary\"]","Dec 11, 2026"]}]}),
+            "column":["Clerk","[\"Dallas-Gill Elementary\"]","Dec 11, 2026"]}]}),
         );
         let detail = html("api.fillList('requisitionDescriptionInterface', 'descRequisition', ['1','Teacher','!*!%3Cp%3ETeach%27s 100%25%3C/p%3E','!*!%3Cp%3ETeach%27s 100%25%3C/p%3E','Dec 11, 2026']);");
         let start = || html("<a href='x?portal=8116760768'>");
@@ -823,7 +823,7 @@ mod tests {
         // Featured jobs outside the result block are ignored.
         let hope = html(
             r#"<p>Found 1 jobs at City of Hope</p><a href="/job/9/featured/">Featured</a>
-<div class="search-results"><div><a href="/job/12/nurse/"><h3>Nurse</h3></a><a href="/job/12/nurse/">Learn More</a></div></div>"#,
+<div class="search-results"><div><a href="/job/12/nurse/"><h3>Clerk</h3></a><a href="/job/12/nurse/">Learn More</a></div></div>"#,
         );
         let jobs = read(64, vec![hope, html(LD)]).await.unwrap();
         assert_eq!(

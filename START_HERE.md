@@ -56,7 +56,7 @@ Add your resume in Markdown to the command. It is read on this computer only.
     .\JobScout.cmd collect --run-id pilot003 --boards --resume C:\path\resume.md
     .\JobScout.cmd match --resume C:\path\resume.md
 
-The second line matches the stored jobs again without visiting any site. You can also save the resume as private\resume.md and leave out --resume. Each run writes Shortlist_DATE_TIME.xlsx beside results.xlsx: the jobs that passed every mandatory check and reached 80 of 100 points. The list can be empty. Then look at the Matching sheet, where "review" marks jobs with an open question. A job is delivered once. Keep the file until you have read it.
+The second line matches the stored jobs again without visiting any site. You can also save the resume as private\resume.md and leave out --resume. Each run writes Shortlist_DATE_TIME.xlsx beside results.xlsx: the jobs that passed every mandatory check and reached 80 of 100 points. The list can be empty. Then look at the Matching sheet, where "review" marks jobs with an open question. Qualified_date_not_proven_DATE.xlsx holds the qualified jobs that are older or have no proven posting date. A job is delivered once. Keep the files until you have read them.
 
 ## If a run fails
 

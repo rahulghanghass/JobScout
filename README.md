@@ -55,7 +55,11 @@ Some portals serve a whole company group. Their jobs are held until the posting 
 
 `match` reads stored jobs only. `collect` does the same at its end when it gets `--resume`, when SCOUT_RESUME is set, or when `private/resume.md` exists. That folder is ignored by git and left out of the package. The resume needs `##` sections named Skills, Professional Experience, Projects, Education and Certifications, and entries such as `### Data Analyst | Employer | Jan 2025 – Present`.
 
-**Mandatory checks come first.** A job is rejected when the posting requires more years than the resume shows, a tool, license or degree that the resume lacks, citizenship, a security clearance, or work without sponsorship now or later. Preferred items never reject a job. When a requirement cannot be decided by rule, the job goes to review and not to the shortlist.
+**Unrelated titles are set aside.** A job whose title names a clearly unrelated occupation, such as nursing, is stored, but its description is not read and it is not matched. The lists `unrelated` and `related` in `matching.json` decide, together with the titles, skills and duties there. A title that names any of those, for example "Nursing Informatics Specialist", stays. So does every title that the lists do not know, which keeps the filter broad for government jobs. The Overview sheet and the `match` command show the count.
+
+**Mandatory checks come first.** A job is rejected when the posting requires a tool, license or degree that the resume lacks, citizenship, a security clearance, or work without sponsorship now or later. Preferred items never reject a job. When a requirement cannot be decided by rule, or asks only for knowledge of something that the resume does not show, the job goes to review and not to the shortlist.
+
+**Years of experience.** All professional experience counts when the wording is general or open ("or related field", "or similar", "comparable", "equivalent", "analytical role"). A job is rejected on years only when all professional experience together is too short, or when the years belong to a licensed profession or to a system that the resume does not show at all. When the resume shows a named area for fewer years than asked, the job goes to review.
 
 **Score, 100 points.** Responsibilities 35, required skills 30, experience and seniority 15, industry 10, preferred qualifications 10. The weight of a part that the posting does not state is shared among the others. Evidence from paid work counts fully, a certificate 75 percent, a skill that is only listed or shown in a personal project 50 percent, coursework 25 percent. Projects and coursework never add months of experience. The shortlist starts at 80 points.
 
@@ -66,7 +70,12 @@ Some portals serve a whole company group. Their jobs are held until the posting 
 | review | A mandatory item is unclear at 80 points or more, or the posting says too little to be scored |
 | rejected | The posting states a requirement that the resume does not meet |
 
-**Delivery.** `Shortlist_DATE_TIME.xlsx` holds the qualified jobs of the calendar window in seven columns: job title, company, location, posted date, match score and reasons, H-1B sponsorship evidence, and application link. A job counts as recommended only after this file is complete (table `recommended`). Appearing in Recent Postings or Newly discovered changes nothing. A delivered job is not delivered again, also not as a repost of the same requisition and title.
+**Delivery.** Each run writes two files with the same seven columns: Company or Organization, Job Title, Job Link, Matching Level, Sponsorship, Location, Minimum Qualifications Match. Matching Level is Exceptional (95 to 100), Very strong (90 to 94), Strong (85 to 89) or Suitable (80 to 84). The last column names every requirement that is unmatched or uncertain, or says "All stated minimums met".
+
+* `Shortlist_DATE_TIME.xlsx`: qualified jobs of the calendar window, one file per scan (table `recommended`).
+* `Qualified_date_not_proven_DATE.xlsx`: all other qualified jobs, without a proven posting date or with one before the window, one file per New York day (table `recommended_undated`). A note on the job title gives the date, if there is one. A second scan on the same day writes the day's file again with all its jobs.
+
+A job counts as delivered only after its file is complete. Appearing in Recent Postings or Newly discovered changes nothing. A job appears once in each file at most, also as a repost of the same requisition and title, and a job from the Shortlist does not return in the other file.
 
 **H-1B evidence.** `sponsors.json` is taken from the Pilot 100 sheet of the research workbook. It stands apart from the score. Past filings do not show that a job offers sponsorship now. When a posting names another company of the group, the text says whose record it is.
 

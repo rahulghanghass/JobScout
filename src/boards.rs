@@ -655,28 +655,41 @@ fn recent(j: &Job) -> bool {
     })
 }
 
-/// The titles and skills that decide which descriptions are read first. `match.py` reads the same file.
+/// The titles and skills that decide which descriptions are read, and in what order. `match.py` reads the same file.
 #[derive(Deserialize)]
 pub struct Focus {
     titles: Vec<String>,
     not_titles: Vec<String>,
+    unrelated: Vec<String>,
+    related: Vec<String>,
+    skills: HashMap<String, Value>,
+    duties: HashMap<String, Value>,
     searches: Vec<String>,
 }
 pub static FOCUS: std::sync::LazyLock<Focus> = std::sync::LazyLock::new(|| {
     let file = std::fs::read("matching.json").expect("matching.json");
     serde_json::from_slice(&file).expect("matching.json")
 });
+fn words(s: &str) -> String {
+    let s = s.to_lowercase();
+    let parts = s.split(|c: char| !c.is_alphanumeric());
+    let parts: Vec<&str> = parts.filter(|w| !w.is_empty()).collect();
+    format!(" {} ", parts.join(" "))
+}
 impl Focus {
     fn wants(&self, title: &str) -> bool {
-        let words = |s: &str| {
-            let s = s.to_lowercase();
-            let parts = s.split(|c: char| !c.is_alphanumeric());
-            let parts: Vec<&str> = parts.filter(|w| !w.is_empty()).collect();
-            format!(" {} ", parts.join(" "))
-        };
         let title = words(title);
         let any = |list: &[String]| list.iter().any(|t| title.contains(&words(t)));
         any(&self.titles) && !any(&self.not_titles)
+    }
+    /// False only for a clearly unrelated occupation, such as nursing. `relevant` in match.py is the same rule.
+    fn relevant(&self, title: &str) -> bool {
+        let t = words(title);
+        let unrelated = self.unrelated.iter().any(|x| t.contains(&words(x)));
+        // Names of one or two letters, such as R or C++, say nothing in a title.
+        let keys = self.skills.keys().chain(self.duties.keys());
+        let mut near = self.related.iter().chain(keys).map(|x| words(x));
+        !unrelated || self.wants(title) || near.any(|x| x.chars().count() > 4 && t.contains(&x))
     }
 }
 /// Jobs whose full text matches one of the wanted skills, by the portal's own search: best page per term.
@@ -722,13 +735,15 @@ pub async fn collect<T: Transport>(
             j.location = None;
         }
     }
+    let unrelated = |j: &Job| !FOCUS.relevant(&j.title);
+    let set_aside = all.jobs.iter().filter(|j| unrelated(j)).count();
     let mut todo: Vec<&mut Job> = all
         .jobs
         .iter_mut()
         // A job without its own page has only what the list shows.
         // Nothing is gained from the text of a job abroad.
         .filter(|j| j.description.is_none() && !j.detail.is_empty())
-        .filter(|j| j.explicit_us != Some(false))
+        .filter(|j| j.explicit_us != Some(false) && !unrelated(j))
         .filter(|j| !stored(j) || weekly_turn(&j.key(), day))
         .collect();
     // On a shared board without known entities, only relevant jobs are worth the question who hires.
@@ -781,6 +796,7 @@ pub async fn collect<T: Transport>(
         pages = all.pages,
         read,
         wanted,
+        set_aside,
         "board"
     );
     Ok(
@@ -925,8 +941,8 @@ mod tests {
     async fn workday_jobs_without_a_number_do_not_fail_the_board() {
         let page = || {
             ok(&json!({"total":4,"jobPostings":[
-                {"title":"Nurse","externalPath":"/job/Tampa/Nurse_-1"},
-                {"title":"Nurse","externalPath":"/job/Ocala/Nurse_-1"},
+                {"title":"Clerk","externalPath":"/job/Tampa/Clerk_-1"},
+                {"title":"Clerk","externalPath":"/job/Ocala/Clerk_-1"},
                 {"title":"Cook","locationsText":"Tampa"},
                 {"title":"Cook","locationsText":"Tampa"}]}))
         };
@@ -1042,6 +1058,14 @@ mod tests {
         assert_eq!(read, ["one", "two", "three"]);
     }
     #[test]
+    fn only_clearly_unrelated_titles_are_set_aside() {
+        // test_match.py checks the same file, so both languages must agree.
+        let cases: Value = serde_json::from_str(include_str!("../title_cases.json")).unwrap();
+        for (title, want) in cases.as_object().unwrap() {
+            assert_eq!(FOCUS.relevant(title), want.as_bool().unwrap(), "{title}");
+        }
+    }
+    #[test]
     fn jobs_recent_are_read_first() {
         let job = |label: &str| Job {
             dates: pair("workday.postedOn", &json!(label)),
@@ -1058,12 +1082,13 @@ mod tests {
         let job = |n: u32, title: &str, label: &str| json!({"title":title,"externalPath":format!("/job/S/T_{n}-1"),"postedOn":label});
         let list = |jobs: Vec<Value>| ok(&json!({"total":jobs.len(),"jobPostings":jobs}));
         let all = vec![
-            job(1, "Cook", "Posted 9 Days Ago"),
-            job(2, "Cook", "Posted Today"),
+            job(1, "Clerk", "Posted 9 Days Ago"),
+            job(2, "Clerk", "Posted Today"),
             job(3, "Data Analyst", "Posted 9 Days Ago"),
             job(4, "Planner", "Posted Today"),
             job(5, "Senior Data Analyst", "Posted Yesterday"),
             job(6, "Behavior Analyst", "Posted 9 Days Ago"),
+            job(7, "Registered Nurse", "Posted Today"),
         ];
         let mut script = vec![status(404, &[]), list(all)];
         script.extend(
@@ -1078,10 +1103,20 @@ mod tests {
         let v = v.unwrap();
         let order = [5, 4, 3, 2].map(|id| v["jobs"][id - 1]["description"].as_str().unwrap());
         assert_eq!(order, ["0", "1", "2", "3"]);
+        // With room for every job, a clearly unrelated title is listed but its text is not asked for.
+        let two = vec![
+            job(1, "Registered Nurse", "Posted Today"),
+            job(2, "Clerk", ""),
+        ];
+        let script = vec![status(404, &[]), list(two), workday_body("read")];
+        let (m, g) = (Mock::new(script), gate(FAST.backoff));
+        let v = collect(&m, &employer(18), &g, FAST, &none, 200, None).await;
+        let v = v.unwrap();
+        assert!(v["jobs"][0]["description"].is_null() && v["jobs"][1]["description"] == "read");
         // A shared board without known entities gives up only the jobs that could matter.
         let mut e = employer(18);
         e.review = "Confirm the company".into();
-        let two = vec![job(1, "Cook", ""), job(2, "Data Analyst", "")];
+        let two = vec![job(1, "Clerk", ""), job(2, "Data Analyst", "")];
         let script = vec![status(404, &[]), list(two), workday_body("read")];
         let (m, g) = (Mock::new(script), gate(FAST.backoff));
         let v = collect(&m, &e, &g, FAST, &none, 200, None).await.unwrap();

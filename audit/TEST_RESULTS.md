@@ -5,8 +5,8 @@
 | Check | Result |
 |---|---|
 | cargo fmt, cargo clippy with warnings as errors | clean |
-| cargo test --locked | 44 passed |
-| Python unittest | 90 passed, 23 of them new |
+| cargo test --locked | 45 passed |
+| Python unittest | 96 passed, 29 of them new |
 | JobScout.cmd demo | passed: 262 jobs, 129 US, 90 groups, 25 runs, 503 events |
 | JobScout.cmd parity | passed, recovery included |
 
@@ -16,6 +16,7 @@
 | m02, all 55 boards | 54 of 55. Paused after 27 boards to lower the number of descriptions from 200 to 50, then resumed under the same ID. AdventHealth gave 3,994 of 3,995 jobs and was rejected. |
 | m02 repeated | AdventHealth read completely, 3,992 jobs. 55 of 55 in about 3 hours 10 minutes altogether. |
 | m03, 11 boards again | 11 of 11 in 4 minutes. 23,727 jobs before and after, none lost, none twice. |
+| m04, employers 69 and 88, 15 descriptions each | 2 of 2. The filter set aside 1,473 of 1,795 and 75 of 122 listed jobs. None of the 26 new descriptions belongs to an unrelated title. |
 | Kansas State University (46) | The job pages answered with a challenge after three descriptions. Reading stopped, the list was kept. |
 
 Regression tests by task:
@@ -26,7 +27,10 @@ Regression tests by task:
 | Description priority | The Workday order test in `src/boards.rs` (recent and relevant first, jobs abroad not read) |
 | Hiring companies | test_hiring_entity, test_history_is_never_lent_to_another_company |
 | Custom identifiers | test_a_job_without_a_number_keeps_its_id_and_is_delivered_once |
-| Mandatory screening | nine tests in class Mandatory of test_match.py |
+| Mandatory screening | twelve tests in class Mandatory of test_match.py |
+| Years of experience | test_years_count_all_work_when_the_wording_is_open, with lines of two stored postings, and test_rejections (Registered Nurse) |
+| Relevance filter | only_clearly_unrelated_titles_are_set_aside (Rust) and test_unrelated_titles_are_stored_but_not_matched, both on title_cases.json |
+| Second list | test_jobs_outside_the_window_have_their_own_file_and_record |
 | Scoring | five tests in class Evidence of test_match.py |
 | H-1B history | test_extract_equals_the_research_workbook |
 | Found, recommended, delivered | test_only_the_finished_file_marks_a_job_as_recommended |
@@ -34,7 +38,7 @@ Regression tests by task:
 
 Checked by hand: all qualified jobs, the jobs with 76 points or more, every sentence about citizenship or clearance that did not reject a job in 1,618 descriptions, and 26 rejections with a single reason. One of those 26 is debatable: a degree "with emphasis in finance".
 
-Not tested live: a delivery with real jobs, and a second day.
+Not tested live: a dated Shortlist with real jobs, and a second day.
 
 ## Development phase, 13 and 14 December 2026
 

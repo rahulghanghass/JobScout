@@ -5,7 +5,7 @@ from contextlib import closing
 from collections import Counter
 from rules import window
 from fields import FIELDS
-from match import sponsorship,wanted
+from match import relevant,sponsorship,wanted
 
 d=db()
 def et(s):
@@ -25,7 +25,7 @@ today=query("select j.*,s.at from shortlist s join active_us j using(i,pid) wher
 earlier=d.execute('select count(*) from shortlist where at<>?',(end.isoformat(),)).fetchone()[0]
 def stored(table,order):return query(f'select * from {table} order by {order}') if d.execute('select 1 from sqlite_master where name=?',(table,)).fetchone() else []
 matches=stored('matches','score desc')
-delivered={(r['i'],r['pid']):r['at'] for r in stored('recommended','at')}
+delivered={(r['i'],r['pid']):r['at'] for r in stored('recommended_undated','at')+stored('recommended','at')}
 undated=[r for r in us if r['date_class']==5 and r['first_seen']>=first.isoformat()]
 reposts=[r for r in us if r['date_class']==4 and r['last_seen']>=first.isoformat()]
 unknown=[r for r in allrows if r['geo']=='Unknown' and r['status']=='listed']
@@ -67,8 +67,9 @@ tab('Overview','01    |    Daily discovery pilot     /     '+str(len(cfg))+' sel
     ['US requisition or ID groups',len(groups),'Shared requisitions can span multiple roles. Compare titles before treating groups as distinct vacancies.'],
     ['Recent Postings',len(hot),'Published from midnight of the previous day, New York time, to the last scan. Evidence classes 1 to 3 only.'],
     ['Newly discovered',len(today),'Recent postings that no earlier run listed. Found, not recommended. Listed by earlier runs: '+str(earlier)+'.'],
-    ['Evaluated against the resume',len(matches),'US postings with a description. '+(', '.join(f'{k}: {n}' for k,n in Counter(r['outcome'] for r in matches).most_common()) or 'No resume was given')+'. See the Matching sheet.'],
-    ['Delivered as recommendations',len(delivered),'Postings that stood in a finished personal Shortlist file. Only these count as recommended.'],
+    ['Set aside by title',sum(not relevant(r['title']) for r in us),'US postings with a clearly unrelated title, such as nursing. Stored, but neither described nor matched. The lists are in matching.json.'],
+    ['Evaluated against the resume',len(matches),'US postings with a relevant title and a description. '+(', '.join(f'{k}: {n}' for k,n in Counter(r['outcome'] for r in matches).most_common()) or 'No resume was given')+'. See the Matching sheet.'],
+    ['Delivered as recommendations',len(delivered),'Postings that stood in a finished Shortlist file ('+str(len(stored('recommended','at')))+') or Qualified_date_not_proven file ('+str(len(stored('recommended_undated','at')))+').'],
     ['New without a date',len(undated),'First seen inside the window, but the source gives no usable publication date. They are not counted as recent.'],
     ['Reposted',len(reposts),'On the board before the date the portal now shows, or back after removal.'],
     ['Unknown location',len(unknown),'Listed postings with no evidence for or against a US location.'],
@@ -101,7 +102,7 @@ jobs('Recent Postings',hot,'Window '+span+'. Class 3 comes from a label such as 
 by_id={(r['i'],r['pid']):r for r in us};fresh={(r['i'],r['pid']) for r in hot}
 shown=[(m,by_id[m['i'],m['pid']],json.loads(m['result'])) for m in matches if (m['i'],m['pid']) in by_id]
 shown=[(m,r,x) for m,r,x in shown if wanted(r['title']) or (m['score'] or 0)>=70 and m['outcome']!='rejected']
-tab('Matching','Comparison with the resume    /    '+str(len(shown))+' records','Titles on the list in matching.json, and any other job with 70 points or more. Only qualified jobs from the date window enter the personal Shortlist file. Review means that a mandatory point could not be confirmed.',
+tab('Matching','Comparison with the resume    /    '+str(len(shown))+' records','Titles on the list in matching.json, and any other job with 70 points or more. Qualified jobs from the date window enter the Shortlist file, all others the Qualified_date_not_proven file. Review means that a mandatory point could not be confirmed.',
     ['Outcome','Score','Company','Title','Location','Posted day','In date window','Delivered UTC','Mandatory points failed or unconfirmed','Score by part','Check yourself','H-1B evidence','Job'],[17,9,26,38,28,13,12,22,70,80,50,60,14],
     [[m['outcome'],m['score'],r['entity'] or r['company'],r['title'],r['location'],r['posted_day'] or 'Not proven','Yes' if (m['i'],m['pid']) in fresh else 'No',fmt(delivered.get((m['i'],m['pid']))),'\n'.join(x['problems']),'\n'.join(x['reasons']),'\n'.join(x['notes']),sponsorship(r,x['stated']),r['detail']] for m,r,x in shown],110)
 jobs('New without date',undated,'First seen in this window. The source shows no usable publication date, so these may be older than they look.')
