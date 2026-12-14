@@ -118,6 +118,16 @@ def sentences(lines):
     return [s.strip(' •·*-–\t') for line in lines for s in re.split(r'(?<=[.;!?*])\s+(?=[A-Z*])', line) if s.strip(' •·*-–\t')]
 
 
+# A field of work that "relevant experience in ..." asks for by name.
+FIELD = re.compile(r'\b(accounting|financ(?:e|ial)|audit|tax|marketing|sales|human resources|engineering|nursing|clinical|legal|insurance|teaching|underwriting|construction|supply chain|procurement|cyber)', re.I)
+
+
+def firm(s):
+    """The part of a line that is no mere preference: "7 years in finance, preferably FP&A" asks for 7 years."""
+    parts = re.split(r';\s+|,?\s+\(?(?=(?:preferably|ideally)\b)|(?<=required),?\s+', s)
+    return '; '.join(p for p in parts if p and not HEDGED.search(p))
+
+
 def short(s, n=160):
     s = ' '.join(s.split())
     return s if len(s) <= n else s[:n - 1].rsplit(' ', 1)[0] + '…'
@@ -146,10 +156,10 @@ WITHOUT_DEGREE = re.compile(r"\bin lieu\b|substitut|requirements? (is|are) not m
 def screen(resume, f, text):
     """(failed, unproven, notes): mandatory lines that the resume contradicts or does not show."""
     failed, unproven, notes = [], [], []
-    stated = [s for s in sentences(f.get('mandatory_qualifications', [])) if not HEDGED.search(s) and not NOISE.search(s)]
+    stated = [p for s in sentences(f.get('mandatory_qualifications', [])) if not NOISE.search(s) and (p := firm(s))]
     # Years and degrees count wherever they stand, unless the sentence or its section makes them a preference.
     preferred = set(sentences(f.get('preferred_qualifications', [])))
-    extra = [s for s in sentences(f.get('experience', []) + f.get('education', [])) if s not in preferred and s not in stated and not HEDGED.search(s)]
+    extra = [p for s in sentences(f.get('experience', []) + f.get('education', [])) if s not in preferred and (p := firm(s)) and p not in stated]
     have = resume.months / 12
     years = lambda s: [n for m in YEARS.finditer(s) if not re.match(r'[^.;]{0,20}\b(of age|old)\b', s[m.end():])
                        # "With 90 years of experience, we ..." is about the company.
@@ -168,11 +178,19 @@ def screen(resume, f, text):
             if need > have:
                 failed.append(f'needs {need} years, the resume shows {have:.1f}: "{short(s)}"')
                 continue
+            if re.search(DEGREE, s, re.I):
+                # "Degree in marketing or accounting and 2 years in reporting" asks for years in reporting.
+                rest = s[YEARS.search(s).end():]
+                named, kinds = ({k: x for k, x in part.items() if {**SKILLS, **DUTIES}[k].search(rest)} for part in (named, kinds))
             months = [x[3] for x in {**named, **kinds}.values()]
             if months:
                 best = (max if EITHER.search(s) or not named else min)(x[3] for x in (named or kinds).values()) / 12
                 if best < need:
-                    (failed if named and not best else unproven).append(f'needs {need} years of it, the resume shows {best:.1f}: "{short(s)}"')
+                    (failed if named and not best and not LOOSE.search(s) else unproven).append(f'needs {need} years of it, the resume shows {best:.1f}: "{short(s)}"')
+            elif asked := FIELD.findall(s[YEARS.search(s).end():]):
+                best = max(resume.find(re.compile(rf'\b{x}', re.I))[3] for x in asked) / 12
+                if best < need:
+                    unproven.append(f'needs {need} years of {" or ".join(dict.fromkeys(x.lower() for x in asked))}, the resume shows {best:.1f}: "{short(s)}"')
             elif not GENERIC.search(s) and len(s.split()) > 6:
                 unproven.append(f'kind of experience not shown: "{short(s)}"')
         elif named and s in stated:
@@ -250,7 +268,7 @@ def score(resume, title, f, employer, text):
     duties = f.get('responsibilities') or [s for s in sentences((text or '').splitlines()) if s not in other and ACTION.match(s)]
     credits, hits, gaps, _ = covered(resume, sentences(duties))
     parts['responsibilities'] = (mean(credits, 3), hits, gaps)
-    must = [s for s in sentences(f.get('mandatory_qualifications', [])) if not HEDGED.search(s)]
+    must = [p for s in sentences(f.get('mandatory_qualifications', [])) if (p := firm(s))]
     # A line that only asks for years or a degree was settled by the screening.
     credits, hits, gaps, _ = covered(resume, [s for s in must if concepts(s, (SKILLS, resume.skills)) or not (YEARS.search(s) or re.search(DEGREE, s, re.I))])
     parts['skills'] = (mean(credits), hits, gaps)
@@ -292,6 +310,8 @@ def evaluate(resume, job):
         unproven.append('the posting states too few duties to compare')
     elif len(core({**parts['responsibilities'][1], **parts['skills'][1]})) < 3:
         unproven.append('fewer than three specific duties or tools of the posting appear in the resume')
+    if not f.get('mandatory_qualifications'):
+        unproven.append('no section with requirements was found in the posting, so nothing mandatory could be checked')
     reasons = []
     for name, (x, hits, gaps) in parts.items():
         line = f'{name.capitalize()}: ' + ('not stated, weight shared' if x is None else f'{WEIGHTS[name] * x:.0f} of {WEIGHTS[name]}')

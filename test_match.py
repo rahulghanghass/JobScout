@@ -129,6 +129,27 @@ class Mandatory(unittest.TestCase):
             self.assertEqual(self.outcome(line)['outcome'], 'qualified', line)
         self.assertEqual(self.outcome("Bachelor's degree in Business and 6 years of experience")['outcome'], 'rejected')
 
+    def test_without_a_requirements_section_nothing_is_qualified(self):
+        x = evaluate(ME, job(JOB.split('Qualifications')[0]))
+        self.assertGreaterEqual(x['score'], 80)
+        self.assertEqual((x['outcome'], x['problems'][0][:26]), ('review', 'no section with requiremen'))
+        self.assertEqual(evaluate(ME, job(JOB.replace('\nQualifications', '\nYour Expertise:').replace('2+ years', '7+ years')))['outcome'], 'rejected')
+
+    def test_a_preference_inside_a_requirement(self):
+        x = self.outcome('7+ years of relevant experience, preferably in Commercial Finance')
+        self.assertEqual((x['outcome'], x['problems'][0][:13]), ('rejected', 'needs 7 years'))
+        self.assertEqual(self.outcome('Degree required; 9 years of experience preferred')['outcome'], 'qualified')
+        self.assertEqual(self.outcome('9 years of experience preferred')['outcome'], 'qualified')
+
+    def test_a_named_field_of_work_must_be_shown(self):
+        x = self.outcome('2+ years of relevant experience in finance/accounting required')
+        self.assertEqual((x['outcome'], x['problems'][0][:33]), ('review', 'needs 2 years of finance or accou'))
+        # The fields before the years belong to the degree.
+        self.assertEqual(self.outcome("Bachelor's degree in marketing, accounting or related field and 2 years of experience in reporting")['outcome'], 'qualified')
+        # "etc." makes the tools examples.
+        self.assertEqual(self.outcome('2 years of experience writing code with analytic tools (SAS, SPSS, Stata, etc.)')['outcome'], 'review')
+        self.assertEqual(self.outcome('Solid understanding of IFRS standards and KPIs')['outcome'], 'review')
+
     def test_a_preference_in_the_middle_ends_no_section(self):
         f = extract('Qualifications\nAdvanced Excel\nExperience with BI tools or SAP a plus\nStrong financial modeling skills\nPreferred: Python\nKnowledge of audits\nPreferred Qualifications\nA third language')
         self.assertEqual(len(f['mandatory_qualifications']), 5)

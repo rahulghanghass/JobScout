@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-36 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-36 to the matching phase. Each entry names what remains.
+38 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-38 to the matching phase. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -42,6 +42,8 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-34 | High | Corrected | Requirement lines were taken for section headings. |
 | JS-35 | High | Corrected | "Must be a U.S. citizen" did not reject a job. |
 | JS-36 | Medium | Corrected | Preferred qualifications counted as mandatory in descriptions without line breaks. |
+| JS-37 | High | Corrected | A preference inside a requirement made the whole requirement optional. |
+| JS-38 | High | Corrected | A posting without a recognised requirements section could pass unchecked. |
 
 ## JS-01 (Critical)
 
@@ -510,3 +512,29 @@ Preferred qualifications counted as mandatory in descriptions without line break
 - **Status:** Corrected
 - **Regression test:** test_a_text_without_line_breaks_is_split_at_its_headings.
 - **Remaining limit:** None known.
+
+## JS-37 (High)
+
+A preference inside a requirement made the whole requirement optional.
+
+- **Where:** match.py, found by reading the first qualified jobs of run m02
+- **Evidence:** "7+ years of relevant Finance experience, preferably in Commercial Finance" passed with 3.6 years. "3+ years of relevant experience in finance/accounting required" was not compared with the resume.
+- **Root cause:** One word such as "preferably" excluded the full line. "Relevant" hid the named field of work.
+- **Impact:** Two of five jobs were qualified by mistake. None was delivered.
+- **Correction:** Only the preferred part of a line is left out. A named field of work must appear in paid work for the required time, or the job goes to review.
+- **Status:** Corrected
+- **Regression test:** test_a_preference_inside_a_requirement, test_a_named_field_of_work_must_be_shown.
+- **Remaining limit:** The list of fields is short. Other fields are judged by the known duties and tools only.
+
+## JS-38 (High)
+
+A posting without a recognised requirements section could pass unchecked.
+
+- **Where:** match.py and fields.py, found by reading the first qualified jobs of run m02
+- **Evidence:** A Siemens Healthineers posting lists its requirements under "Your Expertise". IFRS knowledge was not checked.
+- **Root cause:** An unknown heading meant that no requirement was found, and nothing found counted as nothing missing.
+- **Impact:** One of five jobs was qualified without a check. It was not delivered.
+- **Correction:** Two more headings. Without a requirements section a job goes to review and never to the shortlist.
+- **Status:** Corrected
+- **Regression test:** test_without_a_requirements_section_nothing_is_qualified.
+- **Remaining limit:** Such jobs need a look by hand.

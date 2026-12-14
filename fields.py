@@ -4,7 +4,7 @@ import json, re, sys
 from pathlib import Path
 
 # Raise this when a rule below changes, so that stored rows are derived again.
-RULES = 'v4'
+RULES = 'v5'
 FIELDS = ('responsibilities', 'mandatory_qualifications', 'preferred_qualifications', 'education', 'experience',
     'technical_skills', 'industry_experience', 'citizenship', 'clearance', 'work_authorization', 'sponsorship')
 
@@ -12,7 +12,7 @@ FIELDS = ('responsibilities', 'mandatory_qualifications', 'preferred_qualificati
 HEADINGS = [(name, re.compile(rx, re.I)) for name, rx in [
     ('preferred_qualifications', r'(preferred|desired|nice to have|bonus|pluses)\b.*|what we would like you to have|(education|experience)[/ a-z]{0,20} preferred|.*\b(preferred|desired) (qualifications?|skills|experience|education).*'),
     ('mandatory_qualifications', r'((minimum|required|basic|mandatory|key|job|essential) )*(qualifications?|requirements|prerequisites|skills)( (and|&) (requirements|experience|skills|qualifications))?|'
-        r'(minimum|required|basic|mandatory) .{0,50}\b(qualifications?|requirements?|skills|experience|education|abilities|criteria)( required)?|you (should|must) have|what (you will|you.ll|you) (need|bring)|what we.re looking for|who you are|'
+        r'(minimum|required|basic|mandatory) .{0,50}\b(qualifications?|requirements?|skills|experience|education|abilities|criteria)( required)?|you (should|must) have|what (you will|you.ll|you) (need|bring)|what we.re looking for|who you are|your expertise|we are looking for( candidates with)?|'
         r'knowledge,? skills,?( and| &)? abilities.*|(skills|knowledge) (and|&) (abilities|competency)|(position|employment) qualifications|requirements/qualifications|'
         r'qualifications, experience,? and skills|skills/experience requirements|education,? (certification )?& (requirements|experience)|(experience|education)(/training)? required|work experience|'
         r'(the )?(qualifications|skills|experience|knowledge|requirements)\b.{0,30}\b(we.re|we are|you|needed)\b.{0,40}|your qualifications should include|what we require|'
