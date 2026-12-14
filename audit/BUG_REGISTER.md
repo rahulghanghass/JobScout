@@ -2,7 +2,7 @@
 
 Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Line numbers under "Correction" refer to the corrected code.
 
-32 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit. Each entry names what remains.
+36 issues, all corrected. JS-19, JS-20 and JS-24 to JS-32 belong to the development phase after the audit, JS-33 to JS-36 to the matching phase. Each entry names what remains.
 
 | ID | Severity | Status | Issue |
 |---|---|---|---|
@@ -38,6 +38,10 @@ Baseline: commit `3264443`. Line numbers under "Where" refer to that commit. Lin
 | JS-30 | Low | Corrected | The demo failed when its database already existed. |
 | JS-31 | Medium | Corrected | Jobs of the original Siemens employer were held by mistake. |
 | JS-32 | High | Corrected | Unchanged jobs were reported as modified on the next scan. |
+| JS-33 | High | Corrected | 15,227 jobs had no known location although the portal data proved most of them. |
+| JS-34 | High | Corrected | Requirement lines were taken for section headings. |
+| JS-35 | High | Corrected | "Must be a U.S. citizen" did not reject a job. |
+| JS-36 | Medium | Corrected | Preferred qualifications counted as mandatory in descriptions without line breaks. |
 
 ## JS-01 (Critical)
 
@@ -453,4 +457,56 @@ Unchanged jobs were reported as modified on the next scan.
 - **Correction:** Only a country that the portal itself stated is carried to the next scan (stated_us in history.py).
 - **Status:** Corrected
 - **Regression test:** test_our_own_us_conclusion_is_not_a_portal_statement fails without the correction. Live: 841 of 841 jobs of employer 81 unchanged in run pilot04.
+- **Remaining limit:** None known.
+
+## JS-33 (High)
+
+15,227 jobs had no known location although the portal data proved most of them.
+
+- **Where:** rules.py, history.py, src/boards.rs, src/portals.rs
+- **Evidence:** Offline check of the pilot01 to pilot04 database: 13,200 of them can be placed from stored data.
+- **Root cause:** Each job was judged alone. The place field of iCIMS, Avature and City of Hope lists was not read.
+- **Impact:** Most Workday jobs never reached the US sheets.
+- **Correction:** Evidence from other jobs of the same portal, from the job address and from reviewed employer-wide rows. The list readers now take the place field.
+- **Status:** Corrected
+- **Regression test:** test_codes_that_prove_a_country_and_codes_that_do_not, test_other_jobs_of_the_same_portal_prove_a_place, test_a_stored_unknown_place_is_solved_by_a_later_job.
+- **Remaining limit:** About 5,200 jobs rest on an employer-wide statement. The workbook names that source for each job.
+
+## JS-34 (High)
+
+Requirement lines were taken for section headings.
+
+- **Where:** fields.py, found by the new matching tests
+- **Evidence:** "Minimum of seven (7) years of experience" and "Experience with BI tools, SAP or BPC a plus" disappeared from the requirements. The second one also turned the lines after it into preferences.
+- **Root cause:** The heading patterns accepted any short line that starts or ends with such words.
+- **Impact:** A mandatory requirement could be missed.
+- **Correction:** A line with years, a known tool, or "is a plus" is no heading.
+- **Status:** Corrected
+- **Regression test:** test_rejections, test_a_preference_in_the_middle_ends_no_section.
+- **Remaining limit:** A heading in unusual words is not recognised. Its lines stay in the section before it.
+
+## JS-35 (High)
+
+"Must be a U.S. citizen" did not reject a job.
+
+- **Where:** match.py, found before the first shortlist
+- **Evidence:** The test sentence passed as qualified.
+- **Root cause:** The dots of "U.S." ended the sentence for the search pattern.
+- **Impact:** A job closed to visa holders could have been recommended.
+- **Correction:** The abbreviation is protected while sentences are read.
+- **Status:** Corrected
+- **Regression test:** test_rejections. In all 1,618 US descriptions stored at that time, every sentence with these words that did not reject a job was listed and read. None was a missed requirement.
+- **Remaining limit:** New wordings are possible. Read the posting before you apply.
+
+## JS-36 (Medium)
+
+Preferred qualifications counted as mandatory in descriptions without line breaks.
+
+- **Where:** match.py, found by the new matching tests
+- **Evidence:** "Preferred Qualifications" was split between its two words.
+- **Root cause:** The splitter looked at single words.
+- **Impact:** Suitable jobs could be rejected.
+- **Correction:** The whole heading is kept together.
+- **Status:** Corrected
+- **Regression test:** test_a_text_without_line_breaks_is_split_at_its_headings.
 - **Remaining limit:** None known.
