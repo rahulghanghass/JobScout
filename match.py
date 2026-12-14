@@ -300,7 +300,9 @@ def evaluate(resume, job):
     if asked:
         proof = max((line for level, line, _ in resume.lines if level == 'professional'), key=lambda line: sum(rx.search(line) is not None for rx in asked))
         reasons.append(f'Resume: "{short(proof, 220)}"')
-    outcome = 'rejected' if failed else 'review' if unproven else 'qualified' if total >= CONFIG['minimum'] else 'below minimum'
+    # An open question matters only where the score is high enough or unknown.
+    low = total is not None and total < CONFIG['minimum']
+    outcome = 'rejected' if failed else 'below minimum' if low else 'review' if unproven else 'qualified'
     return dict(outcome=outcome, score=total, reasons=reasons, problems=failed + unproven, notes=notes[:6], stated=quote if not refusal else '')
 
 

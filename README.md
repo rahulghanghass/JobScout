@@ -2,7 +2,7 @@
 
 # Pilot job discovery | 13 December 2026
 
-**Current behavior is described in the next four sections. "What ran" further down is the record of the first version.**
+**Current behavior is described in the next six sections. "What ran" further down is the record of the first version.**
 
 ## Daily result: the calendar window
 
@@ -22,7 +22,7 @@ A run lists US jobs published from 12:00 AM New York time of the previous calend
 
 A plain date or a label never gets an invented time. Oracle, Workday, iCIMS and most others publish the start of the current posting, which is stored as "current posting start" and not as original publication. SuccessFactors refreshes its dates, so they prove nothing. The raw value, its source field, the basis and a confidence level are stored with each job.
 
-The workbook has these sheets: Shortlist (recent jobs that no earlier run listed), Recent Postings, New without date, Reposts, Unknown location, Held for review and others. Add `--strict` for the former rule of exact timestamps in the last 24 hours.
+The workbook has these sheets: Newly discovered (recent jobs that no earlier run listed), Matching (every evaluated job with its score and reasons), Recent Postings, New without date, Reposts, Unknown location, Held for review and others. Add `--strict` for the former rule of exact timestamps in the last 24 hours.
 
 ## Job identifiers
 
@@ -30,13 +30,45 @@ A job is never dropped because the employer shows no number. `identity.py` uses,
 
 ## Locations and employers
 
-`locations.json` lists site names that count as US locations, each with an official source. A name counts for its own employer only. Jobs without evidence go to the Unknown location sheet. Jobs in several places are read from all places, not only the first.
+A location counts as US or foreign only with evidence, and the workbook shows which. In this order:
 
-Some portals serve a whole company group. Their jobs are held until the posting itself names a verified hiring company. The relation to the original H-1B employer is shown beside the job. H-1B history is never carried over to another company.
+1. The portal's own country field.
+2. The location text: a country, a state name, a state code beside a ZIP code, or forms such as US-CA-Fresno. "City, CA" alone proves nothing, because CA, DE and IN are also countries.
+3. `locations.json`: reviewed site names, each with an official source. A name counts for its own employer only.
+4. Other jobs of the same portal: the same place had a country there, or at least three "City, ST" places were all in the US and none abroad.
+5. The place in a Workday job address, judged by the rules above.
+6. A reviewed row named `*` in `locations.json`: all sites of that employer are in the US. This is the weakest evidence, because it speaks about the employer and not about the job.
+
+Anything else goes to the Unknown location sheet. Jobs in several places are read from all places, not only the first. `history.py locate` applies steps 4 to 6 to stored jobs without any request.
+
+Some portals serve a whole company group. Their jobs are held until the posting itself names a verified hiring company. The relation to the original H-1B employer is shown beside the job. Each group in employers.json has its reviewed company names (`entities`) and the official sources (`affiliation`). Some groups name only a brand or no company at all. Their jobs are released with that statement, and the record of the original employer is never presented as theirs.
 
 ## Derived fields
 
 `fields.py` copies lines about duties, required and preferred qualifications, education, experience, skills, citizenship, clearance, work authorization and sponsorship into the table `job_fields`. Every value is quoted from the stored description. An empty field means that nothing was found, not that nothing is required.
+
+## Resume matching
+
+`match.py` compares each listed US job that has a description with one resume in Markdown. It uses the word lists in `matching.json` and fixed rules. No AI service is called, and the resume stays on this computer.
+
+    .\JobScout.cmd match --folder live --resume C:\path\resume.md
+
+`match` reads stored jobs only. `collect` does the same at its end when it gets `--resume`, when SCOUT_RESUME is set, or when `private/resume.md` exists. That folder is ignored by git and left out of the package. The resume needs `##` sections named Skills, Professional Experience, Projects, Education and Certifications, and entries such as `### Data Analyst | Employer | Jan 2025 – Present`.
+
+**Mandatory checks come first.** A job is rejected when the posting requires more years than the resume shows, a tool, license or degree that the resume lacks, citizenship, a security clearance, or work without sponsorship now or later. Preferred items never reject a job. When a requirement cannot be decided by rule, the job goes to review and not to the shortlist.
+
+**Score, 100 points.** Responsibilities 35, required skills 30, experience and seniority 15, industry 10, preferred qualifications 10. The weight of a part that the posting does not state is shared among the others. Evidence from paid work counts fully, a certificate 75 percent, a skill that is only listed or shown in a personal project 50 percent, coursework 25 percent. Projects and coursework never add months of experience. The shortlist starts at 80 points.
+
+| Result | Meaning |
+|---|---|
+| qualified | Passed every mandatory check and reached 80 points |
+| below minimum | Not rejected, fewer than 80 points |
+| review | A mandatory item is unclear at 80 points or more, or the posting says too little to be scored |
+| rejected | The posting states a requirement that the resume does not meet |
+
+**Delivery.** `Shortlist_DATE_TIME.xlsx` holds the qualified jobs of the calendar window in seven columns: job title, company, location, posted date, match score and reasons, H-1B sponsorship evidence, and application link. A job counts as recommended only after this file is complete (table `recommended`). Appearing in Recent Postings or Newly discovered changes nothing. A delivered job is not delivered again, also not as a repost of the same requisition and title.
+
+**H-1B evidence.** `sponsors.json` is taken from the Pilot 100 sheet of the research workbook. It stands apart from the score. Past filings do not show that a job offers sponsorship now. When a posting names another company of the group, the text says whose record it is.
 
 ## First version
 
@@ -108,7 +140,7 @@ Only use where browser automation is permitted. Do not use a browser to work aro
 * A full scan counts only when the number of different jobs equals the stated total. Some portals shuffle jobs between pages. Their list is read up to eight times until the total is reached. Anything less is an error and changes nothing.
 * A partial list adds and updates jobs. It never marks a job as missing or removed.
 * Workday counts stop at 2,000. Larger boards are read group by group when two filters agree on the total.
-* At most 200 descriptions are read per employer and run, recent jobs first. Set SCOUT_MAX_DETAILS to a number from 0 to 5000 to change this. The rest follow on later runs. Stored descriptions are read again once a week.
+* At most 200 descriptions are read per employer and run. Recent jobs with a title from `matching.json` come first, then older ones, then other recent jobs. Large Workday boards are also searched for the main skills. Jobs that the portal places abroad are not read. Set SCOUT_MAX_DETAILS to a number from 0 to 5000 to change this. The rest follow on later runs. Stored descriptions are read again once a week.
 * Each description is saved as soon as it is read. Repeat the same run ID after an interruption to continue.
 * `--only 5,10` limits a run to some employers. `--folder dev` keeps its database, log and reports in runs\dev.
 
@@ -121,7 +153,7 @@ SQLx checkpoints a normalized employer batch in `checkpoints.db` before Python w
 * runs records successful board or detail observations. jobs holds the current per-posting state. events holds one entry per job and scan. For a change it also keeps the replaced values. The current text is only in jobs. vacancies groups active_us by employer plus requisition, falling back to posting ID. Multiple locations and shared IDs retain independent histories. candidates is a separate partial-link ledger.
 * Baseline rows never count as new. A removed ID returning is a possible repost. Removal needs two consecutive accepted board misses and at least 24 hours since the job was last seen. A new posting on a known requisition is a possible repost only when the title repeats or an earlier posting of that requisition has gone. Empty, duplicate, invalid, total-mismatched and unusually depleted snapshots are rejected. Large-loss protection triggers above 30 percent for boards with at least ten tracked IDs. After checking the portal yourself, set SCOUT_ACCEPT_LOSS to the employer ID for one run to accept a real drop. Lever has no count guarantee. Removal means absent from the feed, not confirmed filled. Detail-only probes cannot remove jobs. Page formatting can create apparent modifications.
 * In the optional strict report, only timezone-aware, nonfuture Greenhouse first_published values count. Date-only values can be classified separately and never pass. A changed original timestamp is held for review. Updates, creation, detection and observation are separate. Event status and date reliability are distinct columns. A newly observed item with a published time retains the stronger publication evidence. The original time is still available when a record is modified. The time window is open at the lower bound and closed at the end.
-* Back up the data before changing configuration. Do not reassign IDs. No matching, ranking or application workflow is included.
+* Back up the data before changing configuration. Do not reassign IDs. No application workflow is included.
 
 ## Fairness of the benchmark
 

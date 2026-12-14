@@ -79,7 +79,12 @@ class Evidence(unittest.TestCase):
         self.assertLess(evaluate(ME, job(text))['score'], 40)
         # Office phrases alone are no match either.
         text = 'Responsibilities\nDocument procedures for the office.\nWork with stakeholders across departments.\nEnsure compliance of all forms.\n'
-        self.assertEqual(evaluate(ME, job(text))['outcome'], 'review')
+        self.assertEqual(evaluate(ME, job(text))['outcome'], 'below minimum')
+        # A high score from too little evidence is no recommendation.
+        text = 'Responsibilities\nBuild dashboards for managers.\nPublish dashboards every week.\nMaintain all dashboards and reports.\nQualifications\nExcellent communication skills\n'
+        x = evaluate(ME, job(text))
+        self.assertGreaterEqual(x['score'], 80)
+        self.assertEqual((x['outcome'], x['problems'][0][:16]), ('review', 'fewer than three'))
 
     def test_no_duties_no_score(self):
         x = evaluate(ME, job('Join our great team. Apply today.'))
