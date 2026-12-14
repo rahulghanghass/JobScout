@@ -1,23 +1,20 @@
-//! Full-board collection for Workday, Oracle Recruiting Cloud and classic iCIMS.
-//! Reads the public JSON or HTML that each portal's own search page loads, after
-//! checking robots.txt. A scan that cannot prove it is complete is an error.
+//! Full-board collection: robots.txt, completeness checks, budgets and the adapters for
+//! Workday, Oracle Recruiting Cloud and classic iCIMS. Other portals are in `portals.rs`.
+//! A scan that cannot prove it is complete is an error.
 use super::*;
 use scraper::{ElementRef, Html, Selector};
 
-/// shortcut: at most this many descriptions per employer and run; the rest follow on later runs.
-const MAX_DETAILS: usize = 200;
-const MAX_LISTED: u64 = 10_000;
-/// Workday stops counting here, so a board at the cap cannot be proven complete.
+pub const MAX_LISTED: u64 = 10_000;
+/// Some Workday sites stop counting here. Others report larger totals correctly.
 const WORKDAY_CAP: u64 = 2_000;
 
 pub fn supported(e: &Employer) -> bool {
-    match e.platform.as_str() {
-        "Workday" | "Oracle Recruiting Cloud" => true,
-        "iCIMS" => host(&e.board).is_some_and(|h| h.ends_with(".icims.com")),
-        _ => false,
-    }
+    e.feed.is_empty()
+        && e.status == FULL
+        && (["Workday", "Oracle Recruiting Cloud", "iCIMS"].contains(&e.platform.as_str())
+            || portals::known(&e.platform))
 }
-fn host(url: &str) -> Option<String> {
+pub fn host(url: &str) -> Option<String> {
     Url::parse(url).ok()?.host_str().map(str::to_owned)
 }
 
@@ -98,18 +95,18 @@ fn rule_matches(pattern: &str, path: &str) -> bool {
 
 // ---------------------------------------------------------------- polite session
 
-struct Session<'a, T> {
+pub struct Session<'a, T> {
     t: &'a T,
-    e: &'a Employer,
-    gate: &'a DefaultDirectRateLimiter,
+    pub e: &'a Employer,
+    gate: &'a Gate,
     policy: RetryPolicy,
     robots: Robots,
 }
 impl<'a, T: Transport> Session<'a, T> {
-    async fn open(
+    pub(super) async fn open(
         t: &'a T,
         e: &'a Employer,
-        gate: &'a DefaultDirectRateLimiter,
+        gate: &'a Gate,
         policy: RetryPolicy,
     ) -> Result<Self> {
         let url = Url::parse(&e.board)?.join("/robots.txt")?;
@@ -133,7 +130,7 @@ impl<'a, T: Transport> Session<'a, T> {
         );
         Ok(s)
     }
-    async fn fetch(&self, url: &str, body: Option<&Value>) -> Result<Response> {
+    pub async fn fetch(&self, url: &str, body: Option<&Value>) -> Result<Response> {
         let u = Url::parse(url)?;
         ensure!(
             u.scheme() == "https"
@@ -151,7 +148,7 @@ impl<'a, T: Transport> Session<'a, T> {
         }
         request(self.t, self.e, url, body, self.gate, self.policy).await
     }
-    async fn json(&self, url: &str, body: Option<&Value>) -> Result<Value> {
+    pub async fn json(&self, url: &str, body: Option<&Value>) -> Result<Value> {
         let r = expect_ok(self.fetch(url, body).await?, self.e)?;
         serde_json::from_slice(&r.body)
             .with_context(|| format!("employer {}: response is not valid JSON", self.e.i))
@@ -161,15 +158,15 @@ impl<'a, T: Transport> Session<'a, T> {
 // ---------------------------------------------------------------- listing
 
 #[derive(Default)]
-struct Listing {
-    jobs: Vec<Job>,
+pub struct Listing {
+    pub jobs: Vec<Job>,
     seen: HashSet<String>,
-    pages: u64,
-    total: Option<u64>,
+    pub pages: u64,
+    pub total: Option<u64>,
 }
 impl Listing {
     /// An empty or overlapping page means this is not one clean snapshot of the board.
-    fn add(&mut self, page: Vec<Job>) -> Result<()> {
+    pub fn add(&mut self, page: Vec<Job>) -> Result<()> {
         self.pages += 1;
         ensure!(
             !page.is_empty(),
@@ -188,7 +185,7 @@ impl Listing {
         }
         Ok(())
     }
-    fn finish(self) -> Result<Self> {
+    pub fn finish(self) -> Result<Self> {
         if let Some(n) = self.total {
             ensure!(
                 n == self.jobs.len() as u64,
@@ -222,27 +219,93 @@ fn workday_bases(board: &str) -> Result<(String, String)> {
     ))
 }
 
+/// Read one Workday search to its end. `total` is the number of jobs it must add.
+async fn workday_search<T: Transport>(
+    s: &Session<'_, T>,
+    all: &mut Listing,
+    facets: Value,
+) -> Result<Value> {
+    let (api, public) = workday_bases(&s.e.board)?;
+    let (start, mut total, mut groups) = (all.jobs.len(), None, Value::Null);
+    loop {
+        let offset = all.jobs.len() - start;
+        let body = json!({"appliedFacets":facets,"limit":20,"offset":offset,"searchText":""});
+        let v = s.json(&format!("{api}/jobs"), Some(&body)).await?;
+        // Only the first page carries the real total; later pages may report 0.
+        let want = match total {
+            Some(n) => n,
+            None => {
+                groups = v["facets"].clone();
+                v["total"].as_u64().context("total")?
+            }
+        };
+        total = Some(want);
+        ensure!(want <= MAX_LISTED, "partial board: above {MAX_LISTED} jobs");
+        if want == WORKDAY_CAP {
+            return Ok(json!({"capped":groups}));
+        }
+        if want > 0 || start == 0 {
+            all.add(workday_page(&v, &public)?)?;
+        }
+        let have = (all.jobs.len() - start) as u64;
+        ensure!(have <= want, "partial board: {have} of {want} postings");
+        if have == want {
+            return Ok(json!({"total":want}));
+        }
+    }
+}
+/// A filter that puts every job in exactly one group, with each group below the cap.
+/// Two filters must agree on the number of jobs before that number is trusted.
+fn workday_groups(facets: &Value) -> Result<(String, Vec<String>, u64)> {
+    fn flat<'a>(v: &'a Value, out: &mut Vec<&'a Value>) {
+        for f in v.as_array().into_iter().flatten() {
+            if f["facetParameter"].is_string() {
+                out.push(f);
+                flat(&f["values"], out);
+            }
+        }
+    }
+    let mut all = vec![];
+    flat(facets, &mut all);
+    let counts = |f: &Value| -> Vec<u64> {
+        let values = f["values"].as_array().into_iter().flatten();
+        values.filter_map(|x| x["count"].as_u64()).collect()
+    };
+    let sum = |f: &Value| counts(f).iter().sum::<u64>();
+    let usable = all.iter().filter(|f| {
+        let (c, n) = (counts(f), sum(f));
+        n >= WORKDAY_CAP
+            && c.iter().all(|x| *x < WORKDAY_CAP)
+            && all.iter().filter(|g| sum(g) == n).count() > 1
+    });
+    let f = usable
+        .min_by_key(|f| counts(f).len())
+        .context("partial board: Workday count cap reached and no filter splits the board")?;
+    let ids = f["values"].as_array().into_iter().flatten();
+    Ok((
+        val(&f["facetParameter"]),
+        ids.map(|x| val(&x["id"])).collect(),
+        sum(f),
+    ))
+}
+
 async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
     let mut all = Listing::default();
     match s.e.platform.as_str() {
         "Workday" => {
-            let (api, public) = workday_bases(&s.e.board)?;
-            loop {
-                let body =
-                    json!({"appliedFacets":{},"limit":20,"offset":all.jobs.len(),"searchText":""});
-                let v = s.json(&format!("{api}/jobs"), Some(&body)).await?;
-                // Only the first page carries the real total; later pages report 0.
-                let total = *all
-                    .total
-                    .get_or_insert(v["total"].as_u64().context("total")?);
+            let first = workday_search(s, &mut all, json!({})).await?;
+            all.total = first["total"].as_u64();
+            if all.total.is_none() {
+                let (name, ids, total) = workday_groups(&first["capped"])?;
                 ensure!(
-                    total < WORKDAY_CAP,
-                    "partial board: Workday count cap reached"
+                    total <= MAX_LISTED,
+                    "partial board: above {MAX_LISTED} jobs"
                 );
-                all.add(workday_page(&v, &public)?)?;
-                if all.jobs.len() as u64 >= total {
-                    break;
+                for id in ids {
+                    let part = workday_search(s, &mut all, json!({name.as_str():[id]})).await?;
+                    ensure!(part["total"].is_u64(), "partial board: group at the cap");
                 }
+                all.total = Some(total);
             }
         }
         "Oracle Recruiting Cloud" => {
@@ -265,7 +328,7 @@ async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
                 }
             }
         }
-        _ => {
+        "iCIMS" => {
             all.total = icims_total(s).await?;
             loop {
                 let mut u = Url::parse(&s.e.board)?;
@@ -284,6 +347,7 @@ async fn list<T: Transport>(s: &Session<'_, T>) -> Result<Listing> {
                 }
             }
         }
+        _ => return portals::list(s).await,
     }
     all.finish()
 }
@@ -316,10 +380,17 @@ fn workday_page(v: &Value, public: &str) -> Result<Vec<Job>> {
                 posting_id: path.rsplit(['_', '/']).next().unwrap_or("").to_owned(),
                 title: val(&j["title"]),
                 detail: format!("{public}{path}"),
+                // "3 Locations" names no place; the description page lists them.
+                location: opt(&j["locationsText"]).filter(|l| !l.ends_with(" Locations")),
+                dates: pair("workday.postedOn", &j["postedOn"]),
                 ..Job::default()
             })
         })
         .collect()
+}
+/// One raw source date, kept with the name of the field it came from. `rules.py` decides what it proves.
+fn pair(field: &str, v: &Value) -> Vec<(String, String)> {
+    opt(v).map(|v| (field.to_owned(), v)).into_iter().collect()
 }
 fn oracle_us(j: &Value) -> bool {
     let other = j["secondaryLocations"].as_array().into_iter().flatten();
@@ -344,15 +415,16 @@ fn oracle_page(v: &Value, public: &str) -> Result<Vec<Job>> {
                 requisition: Some(id.to_owned()),
                 detail: format!("{public}/job/{id}"),
                 work_arrangement: opt(&j["WorkplaceType"]),
+                dates: pair("oracle.PostedDate", &j["PostedDate"]),
                 ..Job::default()
             })
         })
         .collect()
 }
-fn css(s: &str) -> Selector {
+pub fn css(s: &str) -> Selector {
     Selector::parse(s).expect("static selector")
 }
-fn text(e: ElementRef) -> String {
+pub fn text(e: ElementRef) -> String {
     let s: String = e.text().collect();
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -394,14 +466,14 @@ fn icims_page(html: &str, board: &str) -> Result<(u64, u64, Vec<Job>)> {
 
 // ---------------------------------------------------------------- details
 
-/// Fill in the description and location fields. Source dates stay labels: none of
-/// these portals documents its date as the first publication time.
+/// Fill in the description, location and date fields that the list does not carry.
 async fn detail<T: Transport>(s: &Session<'_, T>, j: &mut Job) -> Result<()> {
     match s.e.platform.as_str() {
         "Workday" => {
             let (api, public) = workday_bases(&s.e.board)?;
             let path = j.detail.strip_prefix(&public).context("Workday path")?;
             let v = s.json(&format!("{api}{path}"), None).await?;
+            j.entity = opt(&v["hiringOrganization"]["name"]);
             workday_detail(&v["jobPostingInfo"], j)
         }
         "Oracle Recruiting Cloud" => {
@@ -412,13 +484,14 @@ async fn detail<T: Transport>(s: &Session<'_, T>, j: &mut Job) -> Result<()> {
             ), None).await?;
             oracle_detail(&v["items"][0], j)
         }
-        _ => {
+        "iCIMS" => {
             let r = expect_ok(
                 s.fetch(&format!("{}?in_iframe=1", j.detail), None).await?,
                 s.e,
             )?;
             icims_detail(&String::from_utf8_lossy(&r.body), j)
         }
+        _ => portals::detail(s, j).await,
     }
 }
 fn workday_detail(v: &Value, j: &mut Job) -> Result<()> {
@@ -437,12 +510,13 @@ fn workday_detail(v: &Value, j: &mut Job) -> Result<()> {
             .map(val),
     );
     j.location = Some(places.join("; "));
-    // shortcut: only the primary country is structured; a foreign job with a US second site stays out.
+    // Only the primary country is structured. `rules.py` reads the other places from the text.
     j.explicit_us = Some(v["country"]["descriptor"] == "United States of America");
     j.requisition = opt(&v["jobReqId"]);
     j.employment_type = opt(&v["timeType"]);
     j.work_arrangement = opt(&v["remoteType"]);
-    j.date_label = opt(&v["startDate"]).map(|d| format!("Workday startDate {d}"));
+    j.dates = pair("workday.postedOn", &v["postedOn"]);
+    j.dates.extend(pair("workday.startDate", &v["startDate"]));
     Ok(())
 }
 fn oracle_detail(v: &Value, j: &mut Job) -> Result<()> {
@@ -466,36 +540,16 @@ fn oracle_detail(v: &Value, j: &mut Job) -> Result<()> {
     }
     j.description = Some(parts.join("\n"));
     j.employment_type = opt(&v["JobSchedule"]);
-    j.date_label =
-        opt(&v["ExternalPostedStartDate"]).map(|d| format!("Oracle ExternalPostedStartDate {d}"));
+    j.entity = opt(&v["LegalEmployer"]);
+    j.dates.extend(pair(
+        "oracle.ExternalPostedStartDate",
+        &v["ExternalPostedStartDate"],
+    ));
     Ok(())
 }
 fn icims_detail(html: &str, j: &mut Job) -> Result<()> {
+    portals::json_ld(html, "icims.datePosted", j)?;
     let doc = Html::parse_document(html);
-    let v = doc
-        .select(&css(r#"script[type="application/ld+json"]"#))
-        .filter_map(|s| serde_json::from_str::<Value>(&s.text().collect::<String>()).ok())
-        .find(|v| v["@type"] == "JobPosting")
-        .context("no JobPosting data")?;
-    j.description = Some(v["description"].as_str().context("description")?.to_owned());
-    let places: Vec<&Value> = v["jobLocation"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|l| &l["address"])
-        .collect();
-    j.explicit_us = Some(places.iter().any(|a| a["addressCountry"] == "US"));
-    let name = |a: &&Value| {
-        ["addressLocality", "addressRegion", "addressCountry"]
-            .map(|k| val(&a[k]))
-            .into_iter()
-            .filter(|x| !x.is_empty() && x != "UNAVAILABLE")
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    j.location = Some(places.iter().map(name).collect::<Vec<_>>().join("; "));
-    j.employment_type = opt(&v["employmentType"]);
-    j.date_label = opt(&v["datePosted"]).map(|d| format!("iCIMS datePosted {d}"));
     let (dt, dd) = (css("dt"), css("dd"));
     j.requisition = doc
         .select(&css(".iCIMS_JobHeaderTag"))
@@ -516,14 +570,59 @@ fn weekly_turn(id: &str, day: i64) -> bool {
     id.bytes().map(i64::from).sum::<i64>() % 7 == day % 7
 }
 
+/// Descriptions already read by an interrupted run, saved one by one in the checkpoint queue.
+pub struct Saved<'a> {
+    pub pool: &'a SqlitePool,
+    pub key: &'a str,
+}
+impl Saved<'_> {
+    async fn load(&self) -> Result<HashMap<String, Job>> {
+        let rows: Vec<(String, String)> = sqlx::query_as("SELECT pid,job FROM details WHERE k=?")
+            .bind(self.key)
+            .fetch_all(self.pool)
+            .await?;
+        let rows = rows.into_iter();
+        rows.map(|(id, job)| Ok((id, serde_json::from_str(&job)?)))
+            .collect()
+    }
+    async fn store(&self, j: &Job) -> Result<()> {
+        sqlx::query("INSERT OR REPLACE INTO details VALUES(?,?,?)")
+            .bind(self.key)
+            .bind(&j.posting_id)
+            .bind(serde_json::to_string(j)?)
+            .execute(self.pool)
+            .await?;
+        Ok(())
+    }
+}
+/// Descriptions to read per employer and run. The rest follow on later runs.
+pub fn detail_budget() -> Result<usize> {
+    match env::var("SCOUT_MAX_DETAILS") {
+        Err(_) => Ok(200),
+        Ok(s) => {
+            let n = s.parse().ok().filter(|n| *n <= 5_000);
+            n.context("SCOUT_MAX_DETAILS must be a number from 0 to 5000")
+        }
+    }
+}
+/// Jobs that Workday labels as posted today or yesterday come first. Other lists are newest first.
+fn labelled_recent(j: &Job) -> bool {
+    let recent = ["posted today", "posted yesterday", "posted 1 day ago"];
+    j.dates
+        .iter()
+        .any(|(_, v)| recent.contains(&v.to_lowercase().as_str()))
+}
+
 /// Scan the whole board, then read descriptions that are not stored yet.
 /// Fields left null mean "not read in this run" and keep their stored value.
 pub async fn collect<T: Transport>(
     t: &T,
     e: &Employer,
-    gate: &DefaultDirectRateLimiter,
+    gate: &Gate,
     policy: RetryPolicy,
     known: &HashSet<(i64, String)>,
+    budget: usize,
+    saved: Option<Saved<'_>>,
 ) -> Result<Value> {
     let s = Session::open(t, e, gate, policy).await?;
     let mut all = list(&s)
@@ -531,19 +630,37 @@ pub async fn collect<T: Transport>(
         .with_context(|| format!("employer {}: board scan", e.i))?;
     let day = chrono::Utc::now().timestamp() / 86_400;
     let stored = |j: &Job| known.contains(&(e.i, j.posting_id.clone()));
+    let mut earlier = match &saved {
+        Some(s) => s.load().await?,
+        None => HashMap::new(),
+    };
+    for j in &mut all.jobs {
+        if let Some(done) = earlier.remove(&j.posting_id) {
+            *j = done;
+        } else if stored(j) && e.platform == "Workday" {
+            // The list names one place only. Keep the full set stored with the description.
+            j.location = None;
+        }
+    }
     let mut todo: Vec<&mut Job> = all
         .jobs
         .iter_mut()
-        .filter(|j| !stored(j) || weekly_turn(&j.posting_id, day))
+        .filter(|j| j.description.is_none() && (!stored(j) || weekly_turn(&j.posting_id, day)))
         .collect();
-    todo.sort_by_key(|j| stored(j));
-    // A board whose employer match is unresolved never reaches active_us; skip its descriptions.
-    todo.truncate(if e.review.is_empty() { MAX_DETAILS } else { 0 });
+    todo.sort_by_key(|j| (stored(j), !labelled_recent(j)));
+    // A held board is released per hiring entity. Without known entities its descriptions are no use.
+    let held = !e.review.is_empty() && e.entities.is_empty();
+    todo.truncate(if held { 0 } else { budget });
     let wanted = todo.len();
     let mut read = 0;
     for j in todo {
         match detail(&s, j).await {
-            Ok(()) => read += 1,
+            Ok(()) => {
+                read += 1;
+                if let Some(s) = &saved {
+                    s.store(j).await?;
+                }
+            }
             Err(x) => {
                 warn!(i = e.i, id = j.posting_id, error = %format!("{x:#}"), "no description");
                 // Closed mid-scan or unreadable: skip it. A refusal may be a limit: stop asking.
@@ -603,7 +720,7 @@ mod tests {
         let m = Mock::new(script);
         let known = known.iter().map(|p| (i, p.to_string())).collect();
         let g = gate(Duration::from_millis(1));
-        let r = collect(&m, &employer(i), &g, FAST, &known).await;
+        let r = collect(&m, &employer(i), &g, FAST, &known, 200, None).await;
         (r, m.calls.load(Ordering::SeqCst))
     }
     fn msg(r: Result<Value>) -> String {
@@ -655,7 +772,7 @@ mod tests {
         let j = &v["jobs"][44];
         assert_eq!(j["description"], "<p>Duties</p>");
         assert_eq!(j["explicit_us"], true);
-        assert_eq!(j["date_label"], "Workday startDate 2026-12-11");
+        assert_eq!(j["dates"], json!([["workday.startDate", "2026-12-11"]]));
         assert!(
             j["first_published"].is_null(),
             "a start date is not a clock"
@@ -673,7 +790,7 @@ mod tests {
                 vec![robots(), workday(0..20, 45), workday(19..39, 0)],
                 "repeated",
             ),
-            (vec![robots(), workday(0..20, 2000)], "cap"),
+            (vec![robots(), workday(0..20, 2000)], "count cap reached"),
             (vec![robots(), workday(0..0, 0)], "is empty"),
             (vec![robots(), workday(0..20, 15)], "20 of 15"),
             (
@@ -691,6 +808,97 @@ mod tests {
             let m = msg(r);
             assert!(m.contains(want) && m.contains("employer 18"), "{m}");
         }
+    }
+    #[tokio::test]
+    async fn a_capped_workday_board_is_read_group_by_group() {
+        let facet = |name: &str, counts: &[u64]| {
+            let values: Vec<Value> = counts
+                .iter()
+                .enumerate()
+                .map(|(n, c)| json!({"id":format!("{name}{n}"),"count":c}))
+                .collect();
+            json!({"facetParameter":name,"values":values})
+        };
+        // The location filter counts some jobs twice, so its sum stands alone.
+        let groups = json!([
+            facet("timeType", &[2500, 10]),
+            facet("family", &[1500, 1000, 10]),
+            {"facetParameter":"place","values":[facet("city", &[1900, 900])]}
+        ]);
+        let (name, ids, total) = workday_groups(&groups).unwrap();
+        assert_eq!((name.as_str(), ids.len(), total), ("family", 3, 2510));
+        assert!(workday_groups(&json!([facet("family", &[1500, 1000])])).is_err());
+        // Two groups of 1,000 jobs, 20 per page, after the capped first page.
+        let first = || {
+            let jobs = json!([{"title":"T","externalPath":"/job/S/T_0-1"}]);
+            ok(
+                &json!({"total":2000,"jobPostings":jobs,"facets":[facet("a", &[1000, 1000]), facet("b", &[1000, 1000])]}),
+            )
+        };
+        let pages = |from: usize| {
+            (0..50).map(move |n| {
+                workday(
+                    from + n * 20..from + (n + 1) * 20,
+                    if n == 0 { 1000 } else { 0 },
+                )
+            })
+        };
+        let known: Vec<String> = (0..2000).map(|n| format!("{n}-1")).collect();
+        let known: HashSet<(i64, String)> = known.into_iter().map(|p| (18, p)).collect();
+        let mut script = vec![status(404, &[]), first()];
+        script.extend(pages(0).chain(pages(1000)));
+        let (m, g) = (Mock::new(script), gate(Duration::from_nanos(1)));
+        let v = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
+        let v = v.unwrap();
+        assert_eq!(v["jobs"].as_array().unwrap().len(), 2000);
+        assert_eq!(v["board"], json!({"declared_total":2000,"pages":100}));
+        // A group that repeats a job of another group is no clean split.
+        let mut script = vec![status(404, &[]), first()];
+        script.extend(pages(0).chain(pages(990)));
+        let (m, g) = (Mock::new(script), gate(Duration::from_nanos(1)));
+        let r = collect(&m, &employer(18), &g, FAST, &known, 0, None).await;
+        assert!(msg(r).contains("repeated"));
+    }
+    #[tokio::test]
+    async fn an_interrupted_run_keeps_the_descriptions_it_read() {
+        let opts = sqlx::sqlite::SqliteConnectOptions::new().in_memory(true);
+        let pool = sqlx::sqlite::SqlitePoolOptions::new().max_connections(1);
+        let pool = pool.connect_with(opts).await.unwrap();
+        init_queue(&pool).await.unwrap();
+        let (e, g, none) = (employer(18), gate(Duration::from_millis(1)), HashSet::new());
+        let saved = || {
+            Some(Saved {
+                pool: &pool,
+                key: "r1/18",
+            })
+        };
+        let start = || vec![status(404, &[]), workday(0..3, 3)];
+        // The first run reads two of three descriptions and then stops.
+        let mut script = start();
+        script.extend([workday_body("one"), workday_body("two")]);
+        collect(&Mock::new(script), &e, &g, FAST, &none, 2, saved())
+            .await
+            .unwrap();
+        let mut script = start();
+        script.push(workday_body("three"));
+        let m = Mock::new(script);
+        let v = collect(&m, &e, &g, FAST, &none, 2, saved()).await.unwrap();
+        assert_eq!(m.calls.load(Ordering::SeqCst), 3);
+        let read: Vec<&Value> = v["jobs"].as_array().unwrap().iter().collect();
+        let read: Vec<&str> = read
+            .iter()
+            .map(|j| j["description"].as_str().unwrap())
+            .collect();
+        assert_eq!(read, ["one", "two", "three"]);
+    }
+    #[test]
+    fn jobs_labelled_recent_are_read_first() {
+        let job = |label: &str| Job {
+            dates: pair("workday.postedOn", &json!(label)),
+            ..Job::default()
+        };
+        assert!(labelled_recent(&job("Posted Today")) && labelled_recent(&job("Posted Yesterday")));
+        assert!(!labelled_recent(&job("Posted 2 Days Ago")) && !labelled_recent(&Job::default()));
     }
     #[tokio::test]
     async fn a_refused_description_stops_reading_but_keeps_the_listing() {

@@ -2,22 +2,36 @@
 import json, re, sqlite3, sys, hashlib, os
 from pathlib import Path
 from datetime import datetime,timezone,timedelta,date
+from itertools import islice
 from html.parser import HTMLParser
 from legacy import feed,clock
+from rules import eastern,geography,hiring,publication,recent,CLASSES
 from urllib.parse import urlsplit
 
 def read(path):
     return json.loads(Path(path).read_text(encoding="utf-8-sig"))
+STATUS=('Full board supported','Partial retrieval supported','Manual review required','Restricted access',
+    'Unsupported platform','Recruitment portal unresolved')
 def validate_config(items):
-    allowed={2,13,25,26,30,34,68,74,80,81,89,18,8,31,38,66,67,82,85,14,27,63,61}
-    feeds={80:'https://boards-api.greenhouse.io/v1/boards/flexport/jobs?content=true',63:'https://api.lever.co/v0/postings/datalabusa?mode=json'}
-    if len(items)!=len(allowed) or {c['i'] for c in items}!=allowed:
-        raise ValueError('Expected the fixed 23-employer test cohort')
+    """employers.json is the one list of employers. Rust also refuses a file that differs from its compiled copy."""
+    if [c['i'] for c in items]!=list(range(100)):raise ValueError('Expected the fixed 100 pilot employers in order')
     for c in items:
-        if c['feed']!=feeds.get(c['i'],'') or c['seconds']<3 or not c['sample'].startswith('https://'):
-            raise ValueError('Unexpected route or request interval')
+        urls=[c[k] for k in ('board','feed','sample') if c[k]]
+        hosts={urlsplit(u).hostname for u in urls if u!=c['feed']}
+        if (c['seconds']<3 or c['status'] not in STATUS or any(urlsplit(u).scheme!='https' for u in urls)
+                or c['feed'] and urlsplit(c['feed']).hostname not in ('boards-api.greenhouse.io','api.lever.co')):
+            raise ValueError(f"Unexpected route, status or request interval for employer {c['i']}")
+        if c['status']==STATUS[0] and not (c['feed'] or c['board']) or c['status']==STATUS[1] and not c['sample']:
+            raise ValueError(f"Employer {c['i']} has no source for its status")
     return {c['i']:c for c in items}
 cfg=validate_config(read("employers.json"))
+places={}
+for x in read('locations.json'):
+    if not x['evidence'].startswith('https://') or x['i'] not in cfg:raise ValueError('location without evidence')
+    places.setdefault(x['i'],[]).append(x)
+# Columns added after the first release, in the order they are appended to older databases.
+ADDED=('employment','arrangement','entity','relation','geo','geo_evidence','dates','date_class INTEGER','posted_day',
+    'posted_clock','date_basis','confidence','date_note')
 def now():
     return datetime.now(timezone.utc).isoformat()
 def db(path=None):
@@ -33,21 +47,21 @@ def db(path=None):
     CREATE TABLE IF NOT EXISTS jobs(i INTEGER,pid TEXT,group_id TEXT,req TEXT,company TEXT,title TEXT,location TEXT,
     us INTEGER,description TEXT,detail TEXT,apply TEXT,original TEXT,updated TEXT,date_label TEXT,
     first_seen TEXT,last_seen TEXT,status TEXT,event TEXT,reliability TEXT,review TEXT,digest TEXT,misses INTEGER,
-    employment TEXT,arrangement TEXT,
     PRIMARY KEY(i,pid));
     CREATE INDEX IF NOT EXISTS by_req ON jobs(i,group_id);
     CREATE TABLE IF NOT EXISTS events(i INTEGER,pid TEXT,observed TEXT,event TEXT,version TEXT,
     PRIMARY KEY(i,pid,observed));
+    CREATE TABLE IF NOT EXISTS shortlist(i INTEGER,group_id TEXT,title TEXT,pid TEXT,at TEXT,PRIMARY KEY(i,group_id,title));
     CREATE VIEW IF NOT EXISTS active_us AS SELECT * FROM jobs WHERE us=1 AND status='listed' AND review='';
     CREATE VIEW IF NOT EXISTS vacancies AS SELECT i,group_id,min(first_seen) first_seen,max(last_seen) last_seen,
     count(*) postings,group_concat(distinct location) locations FROM active_us GROUP BY i,group_id;
     """)
     columns=lambda:{r[1] for r in d.execute('pragma table_info(jobs)')}
-    if 'arrangement' not in columns():
+    if ADDED[-1] not in columns():
         with d:
             d.execute('BEGIN IMMEDIATE')
-            for name in ('employment','arrangement'):
-                if name not in columns():d.execute(f'alter table jobs add column {name} TEXT')
+            for name in ADDED:
+                if name.split()[0] not in columns():d.execute('alter table jobs add column '+(name if ' ' in name else name+' TEXT'))
     return d
 
 class Body(HTMLParser):
@@ -93,20 +107,12 @@ def browser_job(s):
     # Never promote unzoned labels, relative dates or open dates to exact times.
     req=None if i in (2,26,31,61,38,82,25) else key
     return dict(posting_id=key if i!=31 else '10629',title=c['title'],company=c['company'],
-        location=c['location'],explicit_us=i!=89,requisition=req,description=s['text'],
+        location=c['location'],explicit_us=i!=89 or None,requisition=req,description=s['text'],
         detail=s['url'],apply=urls[0] if urls else None,date_label=label[0] if label else None)
 def strict(row,end):
     t=clock(row['original'])
     return bool(t and row['us'] and not row['review'] and row['status']=='listed'
         and end-timedelta(hours=24)<t<=end)
-def eastern(t):
-    """America/New_York time. Windows Python has no time zone database.
-    shortcut: the US daylight saving rule in force since 2007, use tzdata if the law changes."""
-    def sunday(month,n):
-        first=datetime(t.year,month,1,tzinfo=timezone.utc)
-        return first+timedelta(days=(6-first.weekday())%7+7*(n-1))
-    summer=sunday(3,2)+timedelta(hours=7)<=t<sunday(11,1)+timedelta(hours=6)
-    return t.astimezone(timezone(timedelta(hours=-4 if summer else -5),'EDT' if summer else 'EST'))
 def classify(orig,event):
     if event=='potential repost':return 'Potential repost, original publication unverified'
     if event=='modified':return 'Updated existing vacancy'
@@ -126,7 +132,7 @@ def original(s,end):
 
 # Field sent by the board scan, column that keeps it when the scan did not read it.
 KEPT=dict(location='location',explicit_us='us',requisition='req',apply='apply',date_label='date_label',
-    employment_type='employment',work_arrangement='arrangement')
+    employment_type='employment',work_arrangement='arrangement',entity='entity')
 
 def apply_batch(d,s):
     i=s['i']
@@ -137,7 +143,8 @@ def apply_batch(d,s):
     board=s.get('board')
     full=bool(c['feed'] or board)
     rows=s['jobs'] if full else [browser_job(s)]
-    if not rows:raise ValueError('empty response held')
+    # Only a portal that states a total of zero has an empty board.
+    if not rows and not (board and board.get('declared_total')==0):raise ValueError('empty response held')
     if board and board.get('declared_total') not in (None,len(rows)):raise ValueError('partial board')
     with d:
         d.execute("BEGIN IMMEDIATE")
@@ -151,7 +158,7 @@ def apply_batch(d,s):
         tracked={k:v for k,v in old.items() if not full or v['status']!='detail only'}
         if board:
             d.execute("insert into board_scans values(?,?,?,?,?,?,'[]','[]')",(i,stamp,
-                'complete_board_count_matched' if board.get('declared_total') else 'complete_board_pages_matched',
+                'complete_board_count_matched' if board.get('declared_total') is not None else 'complete_board_pages_matched',
                 board.get('declared_total'),board.get('pages'),len(rows)))
         seen=set()
         batch={x['posting_id'] for x in rows}
@@ -176,14 +183,20 @@ def apply_batch(d,s):
             company=x['company'] or c['company']
             link=x.get('apply')
             if i==80 and pid=='8009198' and x['detail']==c['sample']:link=x['detail']
-            review=c['review']
+            entity=(x.get('entity') or '').strip() or None
+            relation,review=hiring(c,entity)
             if i==80 and company.lower()!='flexport':review='Review board identity'
             if prior and prior['original'] and orig!=prior['original']:
                 review='Original date changed or disappeared'
-            fields=[i,pid,group,req,company,x['title'],x['location'],int(bool(x['explicit_us'])),desc,x['detail'],link,orig,
+            # Greenhouse has no country field: its "no" only means that the text names no country.
+            stated=x['explicit_us'] if c['platform']!='Greenhouse' else x['explicit_us'] or None
+            geo,geo_evidence=geography(x['location'],stated,places.get(i,()))
+            fields=[i,pid,group,req,company,x['title'],x['location'],int(geo.startswith('US')),desc,x['detail'],link,orig,
                     updated.isoformat() if updated else None,x.get('date_label')]
             # Exclude relative time labels and volatile browser page chrome from content comparison.
             signature=fields[:]
+            # The source value, so that a better location rule does not look like an edited job.
+            signature[7]=int(bool(x['explicit_us']))
             if not full:
                 signature[8]=re.sub(r'Posted (?:Today|Yesterday|\d+\+? Days Ago)','',desc,flags=re.I)
                 signature[13]=None
@@ -201,12 +214,25 @@ def apply_batch(d,s):
                 event='existing' if completed else 'modified'
             else:event='existing'
             if event=='potential repost' and orig:review='Recheck publication after return'
-            if prior and prior['review'] and full:review=prior['review']
+            # A hold from the configuration is decided again on each scan. Any other hold stays.
+            if prior and prior['review'] and full and not (c['review'] and prior['review'].startswith(c['review'])):review=prior['review']
             status='listed' if full else 'detail only'
+            dates=dict(x.get('dates') or ([['greenhouse.first_published',x['first_published']]] if orig else []))
+            first=clock(prior['first_seen']) if prior else None
+            def published(pairs):
+                return publication(list(pairs.items()),end,first,'returned' if prior and prior['status']=='removed' else event,
+                    prior['date_class'] if prior else None)
+            # Dates read on an earlier scan still count, unless the portal has since given the job a new date.
+            merged={**json.loads(prior['dates'] or '{}'),**dates} if prior else dates
+            p=published(merged)
+            if merged!=dates and 'contradictory' in p['date_note']:merged,p=dates,published(dates)
             record=fields+[prior['first_seen'] if prior else stamp,stamp,status,event,classify(orig,event),review,digest,0,
-                x.get('employment_type'),x.get('work_arrangement')]
+                x.get('employment_type'),x.get('work_arrangement'),entity,relation,geo,geo_evidence,json.dumps(merged),
+                p['date_class'],p['posted_day'],p['posted_clock'],p['basis'],p['confidence'],p['date_note']]
             d.execute('insert or replace into jobs values ('+','.join('?'*len(record))+')',record)
-            d.execute("insert into events values(?,?,?,?,?)",(i,pid,stamp,event,json.dumps(fields) if event!='existing' else None))
+            # The jobs row holds the current content, so the log keeps only what an event replaced.
+            was=json.dumps(dict(previous=list(islice(prior.values(),len(fields))))) if prior and event not in ('existing','baseline') else None
+            d.execute("insert into events values(?,?,?,?,?)",(i,pid,stamp,event,was))
         if full:
             current={k for k,v in tracked.items() if v['status']!='removed'}
             accepted=os.getenv('SCOUT_ACCEPT_LOSS')==str(i)
@@ -220,6 +246,22 @@ def apply_batch(d,s):
                 d.execute('update jobs set status=?,event=?,misses=misses+1 where i=? and pid=?',(state,state,i,pid))
                 d.execute("insert into events values(?,?,?,?,NULL)",(i,pid,stamp,state))
         d.execute("insert into runs values(?,?,?,?)",(i,stamp,scope,len(rows)))
+
+def latest(d):
+    return clock(d.execute("select max(observed) from runs where scope='board'").fetchone()[0])
+def recent_rows(d,end):
+    """US postings published inside the calendar window, one per requisition and title."""
+    used=set()
+    for r in d.execute('select * from active_us order by posted_day desc,posted_clock desc,i,title'):
+        key=(r['i'],r['group_id'],r['title'])
+        if key not in used and recent(r,end):
+            used.add(key)
+            yield r
+def update_shortlist(d,end):
+    """Record each recent job once, so that the next day's overlapping window does not list it again."""
+    with d:
+        for r in list(recent_rows(d,end)):
+            d.execute('insert or ignore into shortlist values(?,?,?,?,?)',(r['i'],r['group_id'],r['title'],r['pid'],end.isoformat()))
 
 def replay(d):
     f=read('first.json')
@@ -242,6 +284,12 @@ if __name__=='__main__':
             print(f'rejected: {type(ex).__name__}: {ex}',file=sys.stderr)
             raise SystemExit(3)
     elif sys.argv[1]=='replay':replay(d)
+    elif sys.argv[1] in ('recent','shortlist'):
+        end=datetime.fromisoformat(sys.argv[2]) if len(sys.argv)>2 else latest(d)
+        if not end or not end.tzinfo:raise ValueError('no board scan yet, or an end time without a zone')
+        if sys.argv[1]=='shortlist':update_shortlist(d,end)
+        else:
+            for r in recent_rows(d,end):print(json.dumps(dict(r,evidence=CLASSES[r['date_class']])))
     elif sys.argv[1]=='strict':
         end=datetime.fromisoformat(sys.argv[2]) if len(sys.argv)>2 else datetime.now(timezone.utc)
         if not end.tzinfo:raise ValueError('supply timezone')
@@ -250,4 +298,4 @@ if __name__=='__main__':
             key=(r['i'],r['group_id'],r['title'])
             if strict(r,end) and key not in used:
                 print(json.dumps(dict(r,original_eastern=eastern(clock(r['original'])).isoformat())));used.add(key)
-    else:raise SystemExit('replay | stdin | strict [ISO end]')
+    else:raise SystemExit('replay | stdin | recent [ISO end] | shortlist [ISO end] | strict [ISO end]')

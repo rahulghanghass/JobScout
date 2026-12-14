@@ -1,8 +1,9 @@
-//! Pilot collector. Reads the two allowlisted public feeds, with `--boards` the full
-//! Workday, Oracle and iCIMS boards, and with `--browser` the remaining detail probes
+//! Pilot collector. Reads the two allowlisted public feeds, with `--boards` every full
+//! board in employers.json, and with `--browser` the remaining detail probes
 //! through `browser.py`. Checkpoints each employer batch in SQLite and hands it to
 //! `history.py stdin`.
 mod boards;
+mod portals;
 use anyhow::{bail, ensure, Context, Result};
 use futures::{stream, StreamExt};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
@@ -15,7 +16,10 @@ use std::{
     env, fmt,
     future::Future,
     process::{Output, Stdio},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::Duration,
 };
 use tokio::{
@@ -31,14 +35,10 @@ const MAX_BODY_BYTES: usize = 25 * 1024 * 1024;
 const HISTORY_REJECTED: i32 = 3;
 const HISTORY_LIMIT: Duration = Duration::from_secs(120);
 const BROWSER_LIMIT: Duration = Duration::from_secs(300);
-/// The only network feeds this pilot may contact. Never widened by configuration.
-const PILOT_FEEDS: [(i64, &str); 2] = [
-    (
-        80,
-        "https://boards-api.greenhouse.io/v1/boards/flexport/jobs?content=true",
-    ),
-    (63, "https://api.lever.co/v0/postings/datalabusa?mode=json"),
-];
+/// The employer list this program was built with. The file on disk must match it.
+const PILOT: &str = include_str!("../employers.json");
+const FULL: &str = "Full board supported";
+const PARTIAL: &str = "Partial retrieval supported";
 
 #[derive(Deserialize, Clone)]
 struct Employer {
@@ -49,19 +49,24 @@ struct Employer {
     board: String,
     review: String,
     seconds: u64,
+    status: String,
+    #[serde(default)]
+    entities: HashMap<String, String>,
 }
 impl Employer {
+    /// The shared part of the host name, such as myworkdayjobs.com. Platforms limit
+    /// requests across all their customers, so these employers share one rate gate.
     fn domain(&self) -> Result<String> {
-        let u = Url::parse(if self.feed.is_empty() {
-            &self.sample
-        } else {
-            &self.feed
-        })?;
+        let urls = [&self.feed, &self.board, &self.sample];
+        let u = Url::parse(urls.into_iter().find(|u| !u.is_empty()).context("no URL")?)?;
         ensure!(u.scheme() == "https");
-        Ok(u.host_str().context("host")?.to_lowercase())
+        let host = u.host_str().context("host")?.to_lowercase();
+        let mut labels: Vec<&str> = host.rsplit('.').take(2).collect();
+        labels.reverse();
+        Ok(labels.join("."))
     }
 }
-#[derive(Serialize, Debug, Default)]
+#[derive(Serialize, Deserialize, Debug, Default)]
 struct Job {
     posting_id: String,
     title: String,
@@ -77,6 +82,10 @@ struct Job {
     date_label: Option<String>,
     employment_type: Option<String>,
     work_arrangement: Option<String>,
+    /// The company that the posting itself names as employer.
+    entity: Option<String>,
+    /// Raw source dates as (field, value). `rules.py` decides what each one proves.
+    dates: Vec<(String, String)>,
 }
 fn opt(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
@@ -122,6 +131,10 @@ impl Adapter for Greenhouse {
                     description: Some(description),
                     detail: val(&j["absolute_url"]),
                     first_published: opt(&j["first_published"]),
+                    dates: opt(&j["first_published"])
+                        .map(|d| ("greenhouse.first_published".to_owned(), d))
+                        .into_iter()
+                        .collect(),
                     updated: opt(&j["updated_at"]),
                     ..Job::default()
                 })
@@ -279,6 +292,13 @@ impl Transport for HttpTransport {
             Some(b) => self.client.post(url).json(b),
             None => self.client.get(url),
         };
+        // Taleo's search answers only when the request names a time zone.
+        let req = if body.is_some() && url.contains(".taleo.net/") {
+            req.header("tz", "GMT-05:00")
+                .header("tzname", "America/New_York")
+        } else {
+            req
+        };
         let mut r = req.send().await.map_err(|e| classify(&e))?;
         let status = r.status().as_u16();
         let headers = r
@@ -331,13 +351,22 @@ async fn request<T: Transport>(
     e: &Employer,
     url: &str,
     body: Option<&Value>,
-    gate: &DefaultDirectRateLimiter,
+    gate: &Gate,
     policy: RetryPolicy,
 ) -> Result<Response> {
     let refused = |message| Refused { status: 0, message };
     let mut last = String::new();
     for n in 0..policy.attempts {
-        gate.until_ready().await;
+        gate.rate.until_ready().await;
+        if gate.limited.load(Ordering::Relaxed) {
+            bail!(Refused {
+                status: 429,
+                message: format!(
+                    "employer {}: not requested, the platform answered HTTP 429 earlier in this run",
+                    e.i
+                ),
+            });
+        }
         match t.fetch(url, body).await {
             Ok(r)
                 if [502, 503, 504].contains(&r.status)
@@ -346,7 +375,12 @@ async fn request<T: Transport>(
                 warn!(status = r.status, i = e.i, attempt = n + 1, "transient");
                 last = format!("HTTP {}", r.status);
             }
-            Ok(r) => return Ok(r),
+            Ok(r) => {
+                if r.status == 429 {
+                    gate.limited.store(true, Ordering::Relaxed);
+                }
+                return Ok(r);
+            }
             Err(x @ (TransportError::Timeout(_) | TransportError::Connect(_))) => {
                 warn!(error = %x, i = e.i, attempt = n + 1, "transport");
                 last = x.to_string();
@@ -386,11 +420,12 @@ fn expect_ok(r: Response, e: &Employer) -> Result<Response> {
 async fn fetch_feed<T: Transport>(
     t: &T,
     e: &Employer,
-    gate: &DefaultDirectRateLimiter,
+    gate: &Gate,
     policy: RetryPolicy,
 ) -> Result<Value> {
+    let pilot: Vec<Employer> = serde_json::from_str(PILOT)?;
     ensure!(
-        PILOT_FEEDS.contains(&(e.i, e.feed.as_str())),
+        !e.feed.is_empty() && pilot.iter().any(|p| p.i == e.i && p.feed == e.feed),
         "employer {}: outside pilot feed allowlist",
         e.i
     );
@@ -404,16 +439,22 @@ async fn fetch_feed<T: Transport>(
         .with_context(|| format!("employer {}: response is not valid JSON", e.i))
 }
 
-type Gates = HashMap<String, Arc<DefaultDirectRateLimiter>>;
-fn gate(period: Duration) -> Arc<DefaultDirectRateLimiter> {
-    Arc::new(RateLimiter::direct(
-        Quota::with_period(period).expect("nonzero period"),
-    ))
+type Gates = HashMap<String, Arc<Gate>>;
+/// Spaces out the requests to one platform and stops them for the rest of the run after HTTP 429.
+struct Gate {
+    rate: DefaultDirectRateLimiter,
+    limited: AtomicBool,
 }
-/// One gate per hostname, using the strictest interval among its employers.
+fn gate(period: Duration) -> Arc<Gate> {
+    Arc::new(Gate {
+        rate: RateLimiter::direct(Quota::with_period(period).expect("nonzero period")),
+        limited: AtomicBool::new(false),
+    })
+}
+/// One gate per platform, using the strictest interval among its employers.
 fn build_gates(cfg: &[Employer]) -> Result<Gates> {
     let mut periods = HashMap::<String, u64>::new();
-    for e in cfg {
+    for e in cfg.iter().filter(|e| [FULL, PARTIAL].contains(&&*e.status)) {
         let n = periods.entry(e.domain()?).or_insert(3);
         *n = (*n).max(e.seconds);
     }
@@ -452,6 +493,9 @@ async fn init_queue(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS details(k TEXT,pid TEXT,job TEXT,PRIMARY KEY(k,pid))")
+        .execute(pool)
+        .await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS failures(run TEXT,i INTEGER,at TEXT,error TEXT)")
         .execute(pool)
         .await?;
@@ -517,7 +561,7 @@ async fn collect<T: Transport>(
     pool: &SqlitePool,
     t: &T,
     e: &Employer,
-    gate: &DefaultDirectRateLimiter,
+    gate: &Gate,
     run: &str,
     policy: RetryPolicy,
     known: &HashSet<(i64, String)>,
@@ -536,10 +580,12 @@ async fn collect<T: Transport>(
         Some(_) => bail!("employer {}: batch {key} is still pending", e.i),
         None => {}
     }
-    let data = if e.feed.is_empty() && boards::supported(e) {
-        boards::collect(t, e, gate, policy, known).await?
+    let data = if boards::supported(e) {
+        let saved = Some(boards::Saved { pool, key: &key });
+        let budget = boards::detail_budget()?;
+        boards::collect(t, e, gate, policy, known, budget, saved).await?
     } else if e.feed.is_empty() {
-        gate.until_ready().await;
+        gate.rate.until_ready().await;
         let child = python()
             .arg("browser.py")
             .arg(e.i.to_string())
@@ -566,6 +612,11 @@ async fn collect<T: Transport>(
     sqlx::query("INSERT INTO queue VALUES (?,?,0)")
         .bind(&key)
         .bind(&s)
+        .execute(pool)
+        .await?;
+    // The whole batch is in the queue now, so the single descriptions are no longer needed.
+    sqlx::query("DELETE FROM details WHERE k=?")
+        .bind(&key)
         .execute(pool)
         .await?;
     match commit(pool, &key, &s).await? {
@@ -627,20 +678,30 @@ async fn known_postings(history: &std::path::Path) -> Result<HashSet<(i64, Strin
 
 // ---------------------------------------------------------------- entry point
 
-fn validate_config(cfg: &[Employer], original: &[Employer]) -> Result<()> {
-    let ids: HashSet<i64> = cfg.iter().map(|c| c.i).collect();
+/// employers.json is the one source. The file beside the program must equal the copy it was
+/// built with, so no employer or address can be added without a reviewed build.
+fn load_config(file: &[u8]) -> Result<Vec<Employer>> {
+    let ours: Value = serde_json::from_slice(file).context("employers.json")?;
     ensure!(
-        ids.len() == 23
-            && cfg.len() == 23
-            && cfg.iter().all(|e| e.seconds >= 3
-                && original.iter().any(|o| o.i == e.i
-                    && o.platform == e.platform
-                    && o.feed == e.feed
-                    && o.board == e.board
-                    && o.sample == e.sample)),
-        "pilot scope or route changed"
+        ours == serde_json::from_str::<Value>(PILOT)?,
+        "pilot scope or route changed: employers.json differs from the one this program was built with"
     );
-    Ok(())
+    let cfg: Vec<Employer> = serde_json::from_value(ours)?;
+    ensure!(
+        cfg.len() == 100
+            && cfg.iter().zip(0..).all(|(e, i)| e.i == i && e.seconds >= 3)
+            && cfg.iter().all(|e| {
+                let mut urls = [&e.feed, &e.board, &e.sample].into_iter();
+                let readable = match e.status.as_str() {
+                    FULL => !e.feed.is_empty() || boards::supported(e),
+                    PARTIAL => !e.sample.is_empty(),
+                    _ => true,
+                };
+                readable && urls.all(|u| u.is_empty() || u.starts_with("https://"))
+            }),
+        "employers.json: expected the 100 pilot employers with usable https addresses"
+    );
+    Ok(cfg)
 }
 /// Exclusive per-queue lock so that two collectors never share a checkpoint queue.
 fn lock_queue(filename: &str) -> Result<std::fs::File> {
@@ -666,9 +727,7 @@ async fn main() -> Result<()> {
         .with_writer(std::io::stderr)
         .init();
     let args: Vec<String> = env::args().collect();
-    let cfg: Vec<Employer> = serde_json::from_slice(&std::fs::read("employers.json")?)?;
-    let original: Vec<Employer> = serde_json::from_str(include_str!("../employers.json"))?;
-    validate_config(&cfg, &original)?;
+    let cfg = load_config(&std::fs::read("employers.json")?)?;
     if args.get(1).map(String::as_str) == Some("replay") {
         let data: Vec<Value> = serde_json::from_slice(&std::fs::read("first.json")?)?;
         for v in data {
@@ -684,7 +743,7 @@ async fn main() -> Result<()> {
     let ingest = args.get(1).map(String::as_str) == Some("ingest");
     ensure!(
         ingest || args.get(1).map(String::as_str) == Some("collect"),
-        "collect RUN_ID [--boards] [--browser], replay or ingest RUN_ID"
+        "collect RUN_ID [--boards] [--browser] [--only 5,10], replay or ingest RUN_ID"
     );
     ensure!(
         env::var_os("SCOUT_DB").is_some() && env::var_os("SCOUT_QUEUE").is_some(),
@@ -767,17 +826,24 @@ async fn main() -> Result<()> {
         let transport = HttpTransport::new(MAX_BODY_BYTES)?;
         let gates = build_gates(&cfg)?;
         let flag = |name| args.iter().any(|x| x == name);
+        let only: Option<HashSet<i64>> = match args.iter().position(|x| x == "--only") {
+            None => None,
+            Some(n) => {
+                let ids = args.get(n + 1).context("--only needs employer IDs")?;
+                let ids: Result<_, _> = ids.split(',').map(str::parse).collect();
+                Some(ids.context("--only needs employer IDs such as 5,10")?)
+            }
+        };
         let chosen: Vec<&Employer> = cfg
             .iter()
-            .filter(|e| {
-                !e.feed.is_empty()
-                    || flag(if boards::supported(e) {
-                        "--boards"
-                    } else {
-                        "--browser"
-                    })
+            .filter(|e| only.as_ref().is_none_or(|ids| ids.contains(&e.i)))
+            .filter(|e| match e.status.as_str() {
+                FULL => !e.feed.is_empty() || flag("--boards"),
+                PARTIAL => flag("--browser"),
+                _ => false,
             })
             .collect();
+        ensure!(!chosen.is_empty(), "no readable employer selected");
         let known = known_postings(&history).await?;
         failures.extend(
             collect_all(&pool, &transport, &chosen, &gates, run, LIVE_POLICY, &known).await,
@@ -806,10 +872,7 @@ pub(crate) mod tests {
     use super::*;
     use std::{
         collections::VecDeque,
-        sync::{
-            atomic::{AtomicUsize, Ordering},
-            Mutex,
-        },
+        sync::{atomic::AtomicUsize, Mutex},
         time::Instant,
     };
     use tokio::{
@@ -1069,41 +1132,32 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn tenants_on_one_host_share_a_rate_gate() {
         let mut cfg = pilot();
-        let gates = build_gates(&cfg).unwrap();
-        let hosts: HashSet<String> = cfg.iter().map(|e| e.domain().unwrap()).collect();
-        assert_eq!(
-            gates.len(),
-            hosts.len(),
-            "exactly one gate per configured host"
-        );
-        let host = |i: i64| cfg.iter().find(|e| e.i == i).unwrap().domain().unwrap();
+        let host = |i: i64| employer(i).domain().unwrap();
         assert_ne!(host(80), host(63));
-        // Two synthetic tenants on the same host get the same limiter, using the stricter interval.
-        cfg[0].sample = "https://shared.example.invalid/a".into();
-        cfg[1].sample = "https://shared.example.invalid/b".into();
+        // Tenants of one platform share its gate, whatever their subdomain.
+        assert_eq!(host(13), "myworkdayjobs.com");
+        assert_eq!(host(13), host(89));
+        assert_eq!(host(8), host(68));
+        // Employers that are never contacted need no gate. The stricter interval wins.
+        cfg[0].board = "https://a.example.invalid/a".into();
+        cfg[1].board = "https://b.example.invalid/b".into();
         cfg[1].seconds = 9;
         let gates = build_gates(&cfg).unwrap();
-        assert_eq!(
-            gates.len(),
-            cfg.iter()
-                .map(|e| e.domain().unwrap())
-                .collect::<HashSet<_>>()
-                .len()
-        );
-        let g = &gates["shared.example.invalid"];
-        assert!(g.check().is_ok());
+        assert!(!gates.contains_key("missouristate.edu") && !gates.contains_key("cbre.com"));
+        let g = &gates["example.invalid"];
+        assert!(g.rate.check().is_ok());
         assert!(
-            g.check().is_err(),
+            g.rate.check().is_err(),
             "second request inside the interval must wait"
         );
         // Timing: one shared gate serializes both tenants.
         let shared = gate(Duration::from_millis(150));
         let start = Instant::now();
         let (a, b) = (shared.clone(), shared.clone());
-        tokio::join!(async { a.until_ready().await }, async {
-            b.until_ready().await
+        tokio::join!(async { a.rate.until_ready().await }, async {
+            b.rate.until_ready().await
         });
-        shared.until_ready().await;
+        shared.rate.until_ready().await;
         assert!(
             start.elapsed() >= Duration::from_millis(280),
             "{:?}",
@@ -1120,10 +1174,14 @@ pub(crate) mod tests {
             .unwrap();
         init_queue(&pool).await.unwrap();
         let cfg = pilot();
-        let gates: Gates = cfg
-            .iter()
-            .map(|e| (e.domain().unwrap(), gate(Duration::from_millis(1))))
-            .collect();
+        let gates: Gates = [63, 80]
+            .map(|i| {
+                (
+                    employer(i).domain().unwrap(),
+                    gate(Duration::from_millis(1)),
+                )
+            })
+            .into();
         let m = Mock::new(vec![
             status(403, &[]),
             Err(TransportError::Tls("handshake".into())),
@@ -1162,6 +1220,23 @@ pub(crate) mod tests {
         .await;
         assert!(format!("{:#}", r.unwrap_err()).contains("quarantined"));
         assert_eq!(m.calls.load(Ordering::SeqCst), 0);
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_stops_the_platform_for_the_run() {
+        let g = gate(Duration::from_millis(1));
+        let m = Mock::new(vec![status(429, &[]), ok(&json!({}))]);
+        let ask = |i| {
+            let (m, g, e) = (&m, &g, employer(i));
+            async move { request(m, &e, "https://x.invalid/", None, g, FAST).await }
+        };
+        assert_eq!(ask(13).await.unwrap().status, 429);
+        let next = format!("{:#}", ask(18).await.unwrap_err());
+        assert!(
+            next.contains("employer 18: not requested") && next.contains("429"),
+            "{next}"
+        );
+        assert_eq!(m.calls.load(Ordering::SeqCst), 1);
     }
 
     // ---- real reqwest transport against local sockets (no external network)
@@ -1243,23 +1318,30 @@ pub(crate) mod tests {
     }
     #[test]
     fn config_scope_and_queue_lock_are_enforced() {
-        let orig = pilot();
-        assert!(validate_config(&orig, &orig).is_ok());
+        let orig: Value = serde_json::from_str(PILOT).unwrap();
+        let load = |v: &Value| load_config(v.to_string().as_bytes());
+        let cfg = load(&orig).unwrap();
+        assert_eq!(cfg.len(), 100);
+        // Whatever the file claims to be readable has an adapter or a feed.
+        assert!(cfg
+            .iter()
+            .all(|e| e.status != FULL || !e.feed.is_empty() || boards::supported(e)));
+        let elsewhere = json!("https://other.example.invalid/x");
+        for (key, value) in [
+            ("seconds", json!(2)),
+            ("sample", elsewhere.clone()),
+            ("board", elsewhere.clone()),
+            ("feed", elsewhere),
+            ("status", json!(FULL)),
+        ] {
+            let mut changed = orig.clone();
+            changed[3][key] = value;
+            assert!(load(&changed).is_err(), "{key}");
+        }
         let mut expanded = orig.clone();
-        expanded.push(Employer {
-            i: 999,
-            ..orig[0].clone()
-        });
-        assert!(validate_config(&expanded, &orig).is_err());
-        let mut fast = orig.clone();
-        fast[0].seconds = 2;
-        assert!(validate_config(&fast, &orig).is_err());
-        let mut rerouted = orig.clone();
-        rerouted[0].sample = "https://other.example.invalid/x".into();
-        assert!(validate_config(&rerouted, &orig).is_err());
-        let mut reboarded = orig.clone();
-        reboarded[0].board = "https://other.example.invalid/x".into();
-        assert!(validate_config(&reboarded, &orig).is_err());
+        let extra = orig[0].clone();
+        expanded.as_array_mut().unwrap().push(extra);
+        assert!(load(&expanded).is_err());
 
         let dir = std::env::temp_dir().join(format!("jobscout_lock_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();

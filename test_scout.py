@@ -71,7 +71,7 @@ class Tests(unittest.TestCase):
     def test_captures(self):
         replay(self.d)
         replay(self.d)
-        self.assertEqual(self.d.execute('select count(*) from active_us').fetchone()[0],117)
+        self.assertEqual(self.d.execute('select count(*) from active_us').fetchone()[0],129)
         self.assertEqual(self.d.execute("select count(*) from events where event='existing'").fetchone()[0],241)
         self.assertFalse(self.d.execute("select * from jobs where i=63 and original is not null").fetchone())
 if __name__=='__main__':unittest.main()

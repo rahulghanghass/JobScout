@@ -1,0 +1,7 @@
+[
+ {"i": 80, "name": "Atlanta Warehouse", "place": "190 Bridgeport Parkway, Moreland, GA 30259", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
+ {"i": 80, "name": "Chicago Warehouse", "place": "10601 Franklin Avenue, Franklin Park, IL 60131", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
+ {"i": 80, "name": "Dallas Warehouse", "place": "2900 S Valley Pkwy, Lewisville, TX 75067", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
+ {"i": 80, "name": "Phillipsburg Warehouse", "place": "3000 Rand Boulevard, Phillipsburg, NJ 08865", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"},
+ {"i": 80, "name": "San Bernardino Warehouse", "place": "2615 East Third Street, San Bernardino, CA 92408", "country": "US", "evidence": "https://www.flexport.com/products/warehouse-network/", "verified": "2026-12-13"}
+]

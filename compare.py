@@ -1,5 +1,5 @@
 """Compare isolated parsers on identical input. --live runs feed-only HTTP tests separately."""
-import os,sys,time,json,subprocess,tempfile,shutil
+import os,sys,time,json,subprocess,sysconfig,tempfile,shutil
 from pathlib import Path
 
 def worker(live):
@@ -46,7 +46,8 @@ def summarize(m,rows,already_plain=False):
 def main(live):
     exe=Path('target/release/scout'+('.exe' if os.name=='nt' else '')).resolve()
     with tempfile.TemporaryDirectory() as tmp:
-        env=dict(os.environ,PYTHONUTF8='1',PYTHON=sys.executable,SCOUT_QUEUE=str(Path(tmp)/'test.queue'),SCOUT_DB=str(Path(tmp)/'test.sqlite'))
+        # The base interpreter avoids the launcher process of a virtual environment, so it needs the package path.
+        env=dict(os.environ,PYTHONUTF8='1',PYTHONPATH=sysconfig.get_path('purelib'),PYTHON=sys.executable,SCOUT_QUEUE=str(Path(tmp)/'test.queue'),SCOUT_DB=str(Path(tmp)/'test.sqlite'))
         py=getattr(sys,'_base_executable',sys.executable)
         m,rows=measure([py,'compare.py','worker']+(['--live'] if live else []),env)
         a=summarize(m,rows)
@@ -55,7 +56,7 @@ def main(live):
             if live:
                 import sqlite3
                 time.sleep(4)
-                for name in ('history.py','legacy.py','employers.json'):shutil.copy(name,tmp)
+                for name in ('history.py','legacy.py','rules.py','employers.json','locations.json'):shutil.copy(name,tmp)
                 cwd=os.getcwd()
                 try:
                     os.chdir(tmp)
@@ -63,10 +64,8 @@ def main(live):
                     if Path('test.sqlite').exists():
                         d=sqlite3.connect('test.sqlite')
                         for i,stamp in d.execute('select i,observed from runs'):
-                            jobs=[]
-                            for version, in d.execute('select version from events where i=?',(i,)):
-                                v=json.loads(version)
-                                jobs.append(dict(zip('posting_id group requisition company title location explicit_us description detail apply first_published updated'.split(),v[1:])))
+                            names='posting_id group requisition company title location explicit_us description detail apply first_published updated'.split()
+                            jobs=[dict(zip(names,v[1:])) for v in d.execute('select * from jobs where i=?',(i,))]
                             res.append(dict(i=i,jobs=jobs))
                         d.close()
                 finally:os.chdir(cwd)
@@ -77,7 +76,7 @@ def main(live):
                     if s.get('jobs'):apply_batch(d,s)
                 for k in a:
                     x=d.execute('select * from jobs where i=? and pid=?',k).fetchone()
-                    a[k].update(company=x['company'],first_published=x['original'],updated=x['updated'],apply=x['apply'])
+                    a[k].update(company=x['company'],explicit_us=bool(x['us']),first_published=x['original'],updated=x['updated'],apply=x['apply'])
             else:n,res=measure([exe,'replay'],env)
             b=summarize(n,res,live)
             report.update(rust=n,id_mismatches=len(a.keys()^b.keys()),shared=len(a.keys()&b.keys()),
