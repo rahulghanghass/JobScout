@@ -11,16 +11,15 @@ Two versions run side by side. Each has its own folder and database.
 | Employers | 10 whole boards | All employers with a supported board |
 | What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers, partial lists and the personal shortlist |
 
-**Schedule from 15 December 2026.** Runs start at 7:30 PM New York time every day. The audited version runs first. The calendar version starts when the audited one has ended. Nothing starts by itself.
+**Schedule, 14 to 18 December 2026.** Runs start at 7:30 PM New York time. On 14 December the calendar version runs alone, because the audited version has already covered that day. From 15 December both run each day: the audited version first, and the calendar version when the audited one has ended. Both finish on 18 December. Nothing starts by itself.
 
 | Date | 1. Audited version | 2. Calendar version |
 |---|---|---|
-| 14 December | `val-day01` and `val-day02`, done. Both count as one calendar day | First attempt, does not count. Kept in `runs\daily-attempt1` |
-| 15 December | `val-day03` | `cal-day01` |
-| 16 December | `val-day04` | `cal-day02` |
-| 17 December | `val-day05` | `cal-day03` |
-| 18 December | `val-day06` | `cal-day04` |
-| 19 December | none, five calendar days are done | `cal-day05` |
+| 14 December | `val-day01` and `val-day02`, done. Both count as one calendar day. No run in the evening | `cal-day01`, alone. The first attempt of that morning does not count. Kept in `runs\daily-attempt1` |
+| 15 December | `val-day03` | `cal-day02` |
+| 16 December | `val-day04` | `cal-day03` |
+| 17 December | `val-day05` | `cal-day04` |
+| 18 December | `val-day06` | `cal-day05` |
 
 The calendar validation starts again because the code changed: one posting that came twice had refused the Capital One board (JS-43). The folder is frozen at the head of branch `validation/calendar`, with an empty database. The first `cal-day01` is also the first live test of that correction. Look at employer 79 in the Collections and Failures sheets. Scope `partial` there means that the count still differed after a second reading.
 
@@ -54,4 +53,5 @@ Record failures as they are. Do not fill a gap with simulated data. A missed day
 2. Readers for Dayforce, Cornerstone, NEOGOV and Taleo Business Edition, if the site rules allow it.
 3. A daily schedule with an alert on failure and a backup of the database.
 4. A newer Python, which closes the SQLite advisory for Python too.
-5. A check of 50 rejected and 50 below-minimum jobs by the owner of the resume, to find rules that are too strict. Only then change `matching.json`.
+5. After the validation, not during it: a warning when the same employer is stored as partial on two consecutive days.
+6. A check of 50 rejected and 50 below-minimum jobs by the owner of the resume, to find rules that are too strict. Only then change `matching.json`.
