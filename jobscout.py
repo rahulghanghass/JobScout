@@ -182,9 +182,9 @@ def live(a):
     require(key.isascii() and key.replace('-','').replace('_','').isalnum(),'Invalid run ID')
     if a.action=='collect':
         require(EXE.is_file(),'Build and validate Rust first.')
-        args=[EXE,'collect',key]+(['--browser'] if a.browser else [])
+        args=[EXE,'collect',key]+['--'+x for x in ('boards','browser') if getattr(a,x)]
     else:
-        require(not a.browser,'The Python reference uses feeds only.')
+        require(not (a.browser or a.boards),'The Python reference uses feeds only.')
         args=[PY,'reference.py']
     log=base/(key+'.log')
     print('Collection ID',key,' | diagnostic log',log)
@@ -198,16 +198,21 @@ def live(a):
             import fcntl
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         with log.open('ab') as out:
-            run(*args,env=env,stderr=out)
+            print('>',*args,flush=True)
+            failed=subprocess.run(args,env=env,stderr=out).returncode
+        # One blocked employer must not hide the others. Report what was stored, then fail.
+        require(Path(env['SCOUT_DB']).exists(),'Nothing collected. See '+str(log))
         run(PY,'report.py',env=env)
         with (base/'strict.jsonl').open('wb') as out:
             run(PY,'history.py','strict',env=env,stdout=out)
     print('Live outputs in',base)
+    if failed:raise SystemExit('Some employers failed. See the Failures sheet and '+str(log))
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('action',choices=['integrity','demo','build','parity','collect','reference','report','compare-live'])
     parser.add_argument('--run-id')
-    parser.add_argument('--browser',action='store_true')
+    parser.add_argument('--boards',action='store_true',help='also read the full Workday, Oracle and iCIMS boards')
+    parser.add_argument('--browser',action='store_true',help='also probe one known page on the other portals')
     a=parser.parse_args()
     if a.action in ['integrity','demo','build','parity']:globals()[a.action]()
     else:live(a)

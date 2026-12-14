@@ -1,12 +1,11 @@
-"""Permitted detail probe plus bounded board discovery (Workday, Oracle, iCIMS). No sign-ins."""
+"""Permitted detail probe of one known job page. No sign-ins. Whole boards are read by src/boards.rs."""
 import hashlib, json, re, sys, time
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit, urlunsplit
+from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
-from history import browser_job, cfg, compact, now, valid_candidate_url
+from history import browser_job, cfg, compact, now
 
 AGENT = "PilotJobScout/0.1"
-DISCOVERY_PLATFORMS = {"Workday", "Oracle Recruiting Cloud", "iCIMS"}
 _ROBOTS_CACHE = {}
 
 
@@ -48,7 +47,7 @@ def parse_robots_txt(text, agent="pilotjobscout"):
         groups.append((cur_agents, cur_rules, cur_delay))
 
     ag = agent.lower()
-    specific = [(r, d) for a, r, d in groups if any(x != "*" and x in ag for x in a)]
+    specific = [(r, d) for a, r, d in groups if ag in a]
     chosen = specific if specific else [(r, d) for a, r, d in groups if "*" in a]
     rules = [rule for r, _ in chosen for rule in r]
     delay = max((d for _, d in chosen), default=0.0)
@@ -85,7 +84,7 @@ def fetch_robots_policy(url):
     try:
         with build_opener(_SameOriginRedirect).open(req, timeout=15) as r:
             status = r.status
-            body = r.read(65536).decode("utf-8", "replace")
+            body = r.read(512000).decode("utf-8", "replace")
     except HTTPError as ex:
         if ex.code in (404, 410):
             pol = {"rules": [], "crawl_delay": 0.0}
@@ -99,89 +98,6 @@ def fetch_robots_policy(url):
     pol = parse_robots_txt(body)
     _ROBOTS_CACHE[origin] = pol
     return pol
-
-
-def canonicalize_job_url(platform, url):
-    sp = urlsplit(url.strip())
-    query = sp.query
-    if platform == "iCIMS" and sp.hostname and sp.hostname.endswith(".icims.com"):
-        kept = [(k, v) for k, v in parse_qsl(query, keep_blank_values=True) if k != "in_iframe"]
-        query = urlencode(kept)
-    return urlunsplit((sp.scheme, sp.netloc, sp.path, query, ""))
-
-
-def extract_posting_key(platform, url):
-    path = urlsplit(url).path.rstrip("/")
-    if platform == "Workday":
-        m = re.search(r"_([A-Za-z0-9-]+)$", path)
-        return m.group(1) if m else path.rsplit("/", 1)[-1]
-    if platform == "Oracle Recruiting Cloud":
-        m = re.search(r"/(?:job|jobs/preview)/([A-Za-z0-9_-]+)", path)
-        return m.group(1) if m else path.rsplit("/", 1)[-1]
-    if platform == "iCIMS":
-        m = re.search(r"/jobs/(\d+)(?:/|$)", path)
-        return m.group(1) if m else path.rsplit("/", 1)[-1]
-    return path.rsplit("/", 1)[-1]
-
-
-def filter_board_links(c, raw_urls):
-    out = []
-    seen = set()
-    for raw in raw_urls:
-        if not raw or not isinstance(raw, str):
-            continue
-        u = canonicalize_job_url(c["platform"], raw)
-        if not valid_candidate_url(c, u):
-            continue
-        key = extract_posting_key(c["platform"], u)
-        if not key or key in seen or u in seen:
-            continue
-        seen.add(key)
-        seen.add(u)
-        out.append(u)
-    return out
-
-
-def parse_declared_total(platform, text):
-    clean = " ".join((text or "").split())
-    if platform == "iCIMS":
-        # iCIMS tables print numeric job IDs next to column labels; require an explicit range/found banner.
-        patterns = [
-            r"(?:showing|results?|displaying)\s+\d[\d,]*\s*(?:[-–]|to)\s*\d[\d,]*\s+of\s+(\d[\d,]*)\b",
-            r"\b(\d[\d,]*)\s+(?:open\s+)?jobs?\s+found\b",
-        ]
-    elif platform == "Workday":
-        patterns = [
-            r"\b(\d[\d,]*)\s+jobs?(?:\s+found)?\b",
-            r"(?:showing|results?|displaying)\s+\d[\d,]*\s*(?:[-–]|to)\s*\d[\d,]*\s+of\s+(\d[\d,]*)\b",
-        ]
-    else:
-        patterns = [
-            r"(?:showing|results?|displaying)\s+\d[\d,]*\s*(?:[-–]|to)\s*\d[\d,]*\s+of\s+(\d[\d,]*)\b",
-            r"\b(\d[\d,]*)\s+jobs?\s+found\b",
-            r"\b(\d[\d,]*)\s+open\s+jobs?\b",
-            r"\b(\d[\d,]*)\s+jobs?\b",
-        ]
-    for pat in patterns:
-        m = re.search(pat, clean, re.I)
-        if m:
-            val = int(m.group(1).replace(",", ""))
-            if val > 0:
-                return val
-    return None
-
-
-def page_signature(platform, urls):
-    pairs = sorted((extract_posting_key(platform, u), u) for u in urls)
-    return hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest()
-
-
-def classify_discovery_status(declared_total, key_count):
-    if key_count <= 0:
-        return "empty_board_rejected"
-    if declared_total is not None and key_count == declared_total:
-        return "complete_board_count_matched"
-    return "partial_board_sample"
 
 
 def affiliation_check(c, text):
@@ -268,139 +184,6 @@ def resolve_ready_frame(page, c):
     return page.main_frame
 
 
-def _collect_frame_links(frame, selector):
-    return frame.locator(selector).evaluate_all("els => els.map(e => e.href)")
-
-
-def discover_board(page, c, policy, delay):
-    plat = c["platform"]
-    permitted(page, c["board"], policy)
-    frame = resolve_ready_frame(page, c)
-    if plat == "Workday":
-        sel = 'a[href*="/job/"]'
-    elif plat == "Oracle Recruiting Cloud":
-        sel = 'a[href*="/job/"], a[href*="/jobs/preview/"]'
-    else:
-        sel = 'a[href*="/jobs/"]'
-    frame.locator(sel).first.wait_for(state="attached", timeout=25000)
-    # Allow client-rendered cards on the first page to settle cleanly.
-    page.wait_for_timeout(1000)
-    board_text = frame.locator("body").inner_text()
-    declared_total = parse_declared_total(plat, board_text)
-    urls1 = filter_board_links(c, _collect_frame_links(frame, sel))
-    if not urls1:
-        raise ValueError("no valid job links discovered on board page 1")
-    pages = [urls1]
-    signatures = [page_signature(plat, urls1)]
-    seen_keys = {extract_posting_key(plat, u) for u in urls1}
-    seen_urls = set(urls1)
-
-    need_more = declared_total is None or len(seen_keys) < declared_total
-    if need_more:
-        urls2 = []
-        if plat == "Workday":
-            b = page.get_by_role("button", name="page 2", exact=True)
-            if b.count():
-                page.wait_for_timeout(int(delay * 1000))
-                raw_first = page.locator(sel).first.evaluate("a => a.href")
-                try:
-                    b.first.scroll_into_view_if_needed(timeout=3000)
-                    b.first.click(timeout=5000)
-                    end_p2 = time.monotonic() + 15.0
-                    while time.monotonic() < end_p2:
-                        cur_first = page.locator(sel).first.evaluate("a => a.href")
-                        if cur_first and cur_first != raw_first:
-                            page.wait_for_timeout(800)
-                            urls2 = filter_board_links(c, _collect_frame_links(page.main_frame, sel))
-                            break
-                        page.wait_for_timeout(400)
-                except Exception:
-                    urls2 = []
-        elif plat == "Oracle Recruiting Cloud":
-            more = page.locator(
-                'button:has-text("Show More"), button[aria-label*="Show More"], button:has-text("Load More")'
-            )
-            page.wait_for_timeout(int(delay * 1000))
-            prev_n = len(urls1)
-            if more.count() and more.first.is_visible():
-                more.first.click()
-            else:
-                page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-            try:
-                end_p2 = time.monotonic() + 8.0
-                while time.monotonic() < end_p2:
-                    if page.locator(sel).count() > prev_n:
-                        page.wait_for_timeout(600)
-                        all_now = filter_board_links(c, _collect_frame_links(page.main_frame, sel))
-                        urls2 = [u for u in all_now if u not in seen_urls and extract_posting_key(plat, u) not in seen_keys]
-                        break
-                    page.wait_for_timeout(400)
-            except Exception:
-                urls2 = []
-        elif plat == "iCIMS":
-            host = urlsplit(c["board"]).hostname or ""
-            if host.endswith(".icims.com"):
-                p2_hrefs = frame.locator('a[href*="pr=1"]').evaluate_all("els => els.map(e => e.href)")
-                p2_url = next((u for u in p2_hrefs if u and robots_allowed(policy, u)), None)
-                if p2_url:
-                    page.wait_for_timeout(int(delay * 1000))
-                    permitted(page, p2_url, policy)
-                    frame2 = resolve_ready_frame(page, c)
-                    frame2.locator(sel).first.wait_for(state="attached", timeout=20000)
-                    urls2 = filter_board_links(c, _collect_frame_links(frame2, sel))
-            else:
-                nxt = page.locator(
-                    'a[aria-label*="Page 2"], button[aria-label*="Page 2"], a[aria-label*="Next" i], button[aria-label*="Next" i]'
-                )
-                if nxt.count() and nxt.first.is_visible():
-                    href = nxt.first.get_attribute("href")
-                    target_ok = True
-                    if href:
-                        full_next = urljoin(page.url, href)
-                        target_ok = (
-                            urlsplit(full_next).hostname == host and robots_allowed(policy, full_next)
-                        )
-                    if target_ok:
-                        page.wait_for_timeout(int(delay * 1000))
-                        raw_first = page.locator(sel).first.evaluate("a => a.href")
-                        nxt.first.click()
-                        try:
-                            end_p2 = time.monotonic() + 12.0
-                            while time.monotonic() < end_p2:
-                                cur_first = page.locator(sel).first.evaluate("a => a.href")
-                                if cur_first and cur_first != raw_first:
-                                    page.wait_for_timeout(800)
-                                    urls2 = filter_board_links(c, _collect_frame_links(page.main_frame, sel))
-                                    break
-                                page.wait_for_timeout(400)
-                        except Exception:
-                            urls2 = []
-
-        if urls2:
-            sig2 = page_signature(plat, urls2)
-            keys2 = {extract_posting_key(plat, u) for u in urls2}
-            if sig2 in signatures:
-                raise ValueError("repeated page signature")
-            if (seen_keys & keys2) or (seen_urls & set(urls2)):
-                raise ValueError("pagination overlap")
-            pages.append(urls2)
-            signatures.append(sig2)
-            seen_keys |= keys2
-            seen_urls |= set(urls2)
-
-    all_keys = [extract_posting_key(plat, u) for pg in pages for u in pg]
-    discovery = {
-        "platform": plat,
-        "board_url": c["board"],
-        "declared_total": declared_total,
-        "pages_visited": len(pages),
-        "posting_keys": all_keys,
-        "page_signatures": signatures,
-        "source_status": classify_discovery_status(declared_total, len(all_keys)),
-    }
-    return pages, discovery
-
-
 def probe(page, c, policy):
     permitted(page, c["sample"], policy)
     frame = resolve_ready_frame(page, c)
@@ -449,16 +232,10 @@ def run_browser(employer_id):
     c = cfg[int(employer_id)]
     if c["feed"]:
         raise ValueError("use public feed")
-    # Check robots.txt permission on all routes BEFORE launching Chromium.
-    sample_pol = fetch_robots_policy(c["sample"])
-    if not robots_allowed(sample_pol, c["sample"]):
+    # Check robots.txt before launching Chromium.
+    policy = fetch_robots_policy(c["sample"])
+    if not robots_allowed(policy, c["sample"]):
         raise ValueError(f"employer {c['i']}: sample URL disallowed by robots.txt")
-    board_pol = sample_pol
-    if c["platform"] in DISCOVERY_PLATFORMS and c.get("board"):
-        board_pol = fetch_robots_policy(c["board"])
-        if not robots_allowed(board_pol, c["board"]):
-            raise ValueError(f"employer {c['i']}: board URL disallowed by robots.txt")
-    delay = max(3.0, float(c["seconds"]), sample_pol["crawl_delay"], board_pol["crawl_delay"])
 
     from playwright.sync_api import sync_playwright
 
@@ -466,29 +243,8 @@ def run_browser(employer_id):
         b = p.chromium.launch()
         try:
             page = b.new_page()
-            sp = urlsplit(c["sample"])
-            install_robots_guard(page, f"{sp.scheme}://{sp.netloc}", sample_pol)
-            if c.get("board"):
-                bp = urlsplit(c["board"])
-                if bp.netloc != sp.netloc:
-                    install_robots_guard(page, f"{bp.scheme}://{bp.netloc}", board_pol)
-            pages = []
-            discovery = {
-                "platform": c["platform"],
-                "board_url": c.get("board"),
-                "declared_total": None,
-                "pages_visited": 0,
-                "posting_keys": [],
-                "page_signatures": [],
-                "source_status": "detail_only",
-            }
-            if c["platform"] in DISCOVERY_PLATFORMS and c.get("board"):
-                pages, discovery = discover_board(page, c, board_pol, delay)
-                page.wait_for_timeout(int(delay * 1000))
-            s = probe(page, c, sample_pol)
-            s["pages"] = pages
-            s["discovery"] = discovery
-            return s
+            install_robots_guard(page, c["sample"], policy)
+            return probe(page, c, policy)
         finally:
             b.close()
 

@@ -64,9 +64,8 @@ class Pipeline(unittest.TestCase):
             from contextlib import closing
             with closing(sqlite3.connect(dbp)) as c:
                 self.assertEqual(c.execute("select count(*) from jobs where status='listed' and misses=0").fetchone()[0],227)
-    def test_robots_and_generalized_board_discovery(self):
-        from browser import (parse_robots_txt,robots_allowed,filter_board_links,extract_posting_key,
-                             parse_declared_total,page_signature,classify_discovery_status,affiliation_check)
+    def test_robots_and_affiliation(self):
+        from browser import parse_robots_txt,robots_allowed,affiliation_check
         # Missouri State Disallow: / blocks our user-agent even though Googlebot/Twitterbot are allowed.
         msu=parse_robots_txt("User-Agent: *\nDisallow: /\nUser-agent: Twitterbot\nAllow: /postings\n")
         self.assertFalse(robots_allowed(msu,cfg[66]['sample']))
@@ -74,46 +73,124 @@ class Pipeline(unittest.TestCase):
         ukg=parse_robots_txt("User-agent: *\nDisallow: /\nAllow: */JobBoard/\nDisallow: */JobBoard/*/AnonymousSessionCheck\n")
         self.assertTrue(robots_allowed(ukg,cfg[67]['sample']))
         self.assertFalse(robots_allowed(ukg,'https://polyplex.rec.pro.ukg.net/POL1501POLYP/JobBoard/14cf/AnonymousSessionCheck'))
-        # Crawl-delay parsing (Demant 5s, UNM 10s).
         self.assertEqual(parse_robots_txt("User-agent: *\nAllow: /\ncrawl-delay: 5\n")['crawl_delay'],5.0)
-        # Workday, Oracle and iCIMS key/link filtering.
-        self.assertEqual(extract_posting_key('Workday',cfg[18]['sample']),'JR102261-1')
-        self.assertEqual(extract_posting_key('Oracle Recruiting Cloud',cfg[8]['sample']),'2455')
-        self.assertEqual(extract_posting_key('Oracle Recruiting Cloud',cfg[68]['sample']),'2438323')
-        self.assertEqual(extract_posting_key('iCIMS',cfg[31]['sample']+'?in_iframe=1'),'10629')
-        icims_links=filter_board_links(cfg[31],[
-            'https://staffemployment-stthomas.icims.com/jobs/10629/senior-financial-aid-counselor/job?in_iframe=1',
-            'https://staffemployment-stthomas.icims.com/jobs/login?loginOnly=1',
-            'https://staffemployment-stthomas.icims.com/jobs/search?ss=1',
-            'https://evil.example.invalid/jobs/99999/x/job',
-        ])
-        self.assertEqual(icims_links,['https://staffemployment-stthomas.icims.com/jobs/10629/senior-financial-aid-counselor/job'])
-        self.assertEqual(parse_declared_total('Workday','58 JOBS FOUND'),58)
-        self.assertEqual(parse_declared_total('iCIMS','Showing 1 - 20 of 53'),53)
-        self.assertIsNone(parse_declared_total('iCIMS','ID 13481 Positions Product Manager'))
-        self.assertEqual(classify_discovery_status(53,20),'partial_board_sample')
-        self.assertEqual(classify_discovery_status(12,12),'complete_board_count_matched')
-        # Partial scans across Oracle/iCIMS/Workday never trigger removal logic or enter active_us, and duplicate page signatures fail.
-        d=db(':memory:')
-        s8=next(x for x in read('evidence.json')['samples'] if x['i']==8)
-        u1,u2='https://tulane-ibqejb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/jobs/preview/2455','https://tulane-ibqejb.fa.ocs.oraclecloud.com/hcmUI/CandidateExperience/en/sites/CX_1/job/2456'
-        sig1=page_signature('Oracle Recruiting Cloud',[u1,u2])
-        apply_batch(d,dict(s8,time='2026-12-13T20:00:00Z',pages=[[u1,u2]],
-            discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455','2456'],page_signatures=[sig1])))
-        # Second partial scan sees only u1; u2 must NOT be removed and jobs row stays 'detail only' outside active_us.
-        sig_only1=page_signature('Oracle Recruiting Cloud',[u1])
-        apply_batch(d,dict(s8,time='2026-12-13T21:00:00Z',pages=[[u1]],
-            discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455'],page_signatures=[sig_only1])))
-        self.assertEqual(d.execute('select count(*) from candidates where i=8').fetchone()[0],2)
-        self.assertEqual(d.execute('select count(*) from board_scans where i=8').fetchone()[0],2)
-        self.assertEqual(d.execute('select count(*) from active_us').fetchone()[0],0)
-        self.assertEqual(d.execute("select status from jobs where i=8").fetchone()[0],'detail only')
-        # Duplicate page signature is rejected.
-        with self.assertRaises(ValueError):
-            apply_batch(d,dict(s8,time='2026-12-13T22:00:00Z',pages=[[u1],[u1]],
-                discovery=dict(source_status='partial_board_sample',declared_total=80,posting_keys=['2455'],page_signatures=[sig_only1,sig_only1])))
-        # Group board affiliation flag stays locked under review.
+        # Neither a blank agent nor a fragment of our name is our group.
+        for agent in ('','job'):
+            pol=parse_robots_txt(f"User-agent: {agent}\nAllow: /\n\nUser-agent: *\nDisallow: /\n")
+            self.assertFalse(robots_allowed(pol,'https://example.invalid/x'))
         s30=next(x for x in read('evidence.json')['samples'] if x['i']==30)
-        aff=affiliation_check(cfg[30],s30['text'])
-        self.assertTrue(aff['group_review_locked'])
-        d.close()
+        self.assertTrue(affiliation_check(cfg[30],s30['text'])['group_review_locked'])
+    def test_poisoned_fields_are_quarantined_not_left_pending(self):
+        import os,subprocess,sys,tempfile
+        from pathlib import Path
+        good=old_adapter(next(x for x in read('first.json') if x['i']==63))
+        with tempfile.TemporaryDirectory() as tmp:
+            env=dict(os.environ,SCOUT_DB=str(Path(tmp)/'t.sqlite'),PYTHONUTF8='1')
+            def push(**change):
+                batch=dict(good,jobs=[dict(good['jobs'][0],**change)]+good['jobs'][1:])
+                return subprocess.run([sys.executable,'history.py','stdin'],input=json.dumps(batch),text=True,capture_output=True,env=env).returncode
+            self.assertEqual(push(title={'x':1}),3)
+            # An out-of-range clock is only an unknown time.
+            self.assertEqual(push(updated='0001-01-01T00:00:00+05:00'),0)
+            env['SCOUT_DB']=tmp
+            self.assertEqual(push(),1,'an unusable database must leave the batch pending')
+    def test_baseline_database_needs_an_explicit_path(self):
+        import os
+        with patch.dict(os.environ):
+            os.environ.pop('SCOUT_DB',None)
+            with self.assertRaises(SystemExit):db()
+    def test_older_database_is_upgraded(self):
+        import shutil,tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            path=shutil.copy('history.sqlite',Path(tmp)/'old.sqlite')
+            db(path).close()
+            d=db(path)
+            self.assertEqual(d.execute('select count(*),count(arrangement) from active_us').fetchone()[:],(117,0))
+            self.assertEqual(d.execute('pragma integrity_check').fetchone()[0],'ok')
+            d.close()
+
+class Boards(unittest.TestCase):
+    """Whole-board scans. Employer 18 is a Workday site with no feed."""
+    def setUp(self):
+        self.d=db(':memory:')
+        self.addCleanup(self.d.close)
+    def job(self,pid,**kw):
+        return dict(dict(posting_id=pid,title='T'+pid,company=None,detail='https://williammary.wd12.myworkdayjobs.com/WM/job/x_'+pid,
+            description=None,location=None,explicit_us=None,requisition=None,apply=None),**kw)
+    def read(self,pid,**kw):
+        return self.job(pid,**dict(dict(description='<p>a &lt;b&gt; c</p>',location='Williamsburg',explicit_us=True,requisition='R'+pid,
+            date_label='Workday startDate 2026-12-01',employment_type='Full time',work_arrangement='Hybrid'),**kw))
+    def push(self,day,*jobs,total=None,hour=10):
+        apply_batch(self.d,dict(i=18,time=f'2026-12-{day:02}T{hour:02}:00:00Z',jobs=list(jobs),
+            board=dict(declared_total=len(jobs) if total is None else total,pages=1)))
+    def row(self,pid):
+        return self.d.execute('select * from jobs where i=18 and pid=?',(pid,)).fetchone()
+    def test_unread_details_keep_stored_values(self):
+        self.push(1,self.read('a'),self.job('b'))
+        self.assertEqual([r['pid'] for r in self.d.execute('select * from active_us')],['a'])
+        self.push(2,self.job('a'),self.read('b'))
+        a,b=self.row('a'),self.row('b')
+        self.assertEqual((a['event'],a['description'],a['us'],a['req'],a['employment'],a['arrangement']),
+            ('existing','a <b> c',1,'Ra','Full time','Hybrid'))
+        self.assertEqual((b['event'],b['us']),('existing',1),'a first description is not an edit')
+        self.push(3,self.read('a',description='new duties'),self.job('b',title='renamed'))
+        self.assertEqual((self.row('a')['event'],self.row('b')['event']),('modified','modified'))
+        self.assertIsNone(self.row('a')['original'])
+    def test_partial_or_foreign_boards_change_nothing(self):
+        self.push(1,self.read('a'),self.read('b'))
+        with self.assertRaises(ValueError):self.push(2,self.read('a'),total=2)
+        with self.assertRaises(ValueError):self.push(2,self.read('a',detail='https://example.invalid/job/x_a'))
+        self.assertEqual(self.d.execute("select count(*) from active_us").fetchone()[0],2)
+        self.assertEqual(self.d.execute("select count(*) from runs").fetchone()[0],1)
+        self.assertEqual(self.d.execute("select status,declared_total from board_scans").fetchone()[:],('complete_board_count_matched',2))
+    def test_removal_needs_two_misses_and_a_day(self):
+        self.push(1,self.read('a'),self.read('b'))
+        self.push(1,self.read('a'),hour=11)
+        self.push(1,self.read('a'),hour=12)
+        self.assertEqual(self.row('b')['status'],'missing')
+        self.push(2,self.read('a'),hour=12)
+        self.assertEqual(self.row('b')['status'],'removed')
+    def test_detail_probe_is_not_a_board_baseline(self):
+        sample=next(x for x in read('evidence.json')['samples'] if x['i']==18)
+        apply_batch(self.d,dict(sample,time='2026-12-01T01:00:00Z'))
+        self.push(1,self.read('a'),self.read('b'))
+        self.assertEqual(self.row('a')['event'],'baseline')
+        self.push(3,self.read('a'),self.read('b'))
+        self.push(5,self.read('a'),self.read('b'))
+        self.assertEqual(self.row(cfg[18]['identifier'])['status'],'detail only')
+    def test_operator_can_accept_a_real_mass_loss(self):
+        import os
+        jobs=[self.read(str(n)) for n in range(12)]
+        self.push(1,*jobs)
+        with self.assertRaises(ValueError):self.push(2,*jobs[:5])
+        with patch.dict(os.environ,SCOUT_ACCEPT_LOSS='18'):self.push(2,*jobs[:5])
+        self.assertEqual(self.d.execute("select count(*) from jobs where status='missing'").fetchone()[0],7)
+
+class Reports(unittest.TestCase):
+    def test_eastern_daylight_saving_boundaries(self):
+        from history import eastern
+        for utc,want in [('2026-03-08T06:59:00Z','01:59 EST'),('2026-03-08T07:00:00Z','03:00 EDT'),
+                         ('2026-11-01T05:59:00Z','01:59 EDT'),('2026-11-01T06:00:00Z','01:00 EST'),
+                         ('2027-03-14T07:00:00Z','03:00 EDT'),('2026-12-31T23:30:00Z','18:30 EST')]:
+            self.assertEqual(eastern(clock(utc)).strftime('%H:%M %Z'),want)
+    def test_strict_window_is_24_elapsed_hours_across_a_clock_change(self):
+        end=clock('2026-11-01T12:00:00-05:00')
+        row=lambda s:dict(original=s,us=1,status='listed',review='')
+        self.assertTrue(strict(row('2026-10-31T13:00:01-04:00'),end))
+        self.assertFalse(strict(row('2026-10-31T13:00:00-04:00'),end))
+    def test_workbook_has_failures_held_rows_and_long_text(self):
+        import os,subprocess,sys,tempfile,zipfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            t=Path(tmp); env=dict(os.environ,SCOUT_DB=str(t/'h.sqlite'),SCOUT_QUEUE=str(t/'q.db'),SCOUT_REPORT=str(t/'r.xlsx'),PYTHONUTF8='1')
+            v=dict(posting_id='a',company='Flexport',title='x',detail='https://example.invalid/a',location='United States',
+                description='start '+'y'*40000,explicit_us=True,first_published='2026-12-13T09:30:00Z')
+            d=db(env['SCOUT_DB']); apply_batch(d,dict(i=80,time='2026-12-13T10:00:00Z',jobs=[v,dict(v,posting_id='b',company='Other')])); d.close()
+            q=sqlite3.connect(env['SCOUT_QUEUE']); q.execute('create table failures(run,i,at,error)')
+            q.execute("insert into failures values('r1',13,'2026-12-13T10:00:00Z','HTTP 429 blocked')"); q.commit(); q.close()
+            r=subprocess.run([sys.executable,'report.py'],env=env,capture_output=True,text=True)
+            self.assertEqual(r.returncode,0,r.stderr)
+            with zipfile.ZipFile(env['SCOUT_REPORT']) as z:
+                text=z.read('xl/sharedStrings.xml').decode()
+            for want in ('HTTP 429 blocked','2026-12-13 04:30 EST','Review board identity','start yyy'):self.assertIn(want,text)

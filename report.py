@@ -1,6 +1,7 @@
 """Run after collection. All times are UTC unless quoted from a page."""
 from history import *
 import xlsxwriter
+from contextlib import closing
 from collections import Counter
 
 d=db()
@@ -33,16 +34,19 @@ def tab(name,caption,hint,labels,widths,rows,height=42):
         for col,x in enumerate(row):
             if isinstance(x,str) and x.startswith('https://') and len(x)<2048:
                 t.write_url(j,col,x,url,'Open link')
-            else:t.write(j,col,x,body[j%2])
+            else:t.write(j,col,x[:32767] if isinstance(x,str) else x,body[j%2])
     if rows:t.autofilter(3,0,len(rows)+3,len(labels)-1)
     else:t.write(4,0,'No matches',body[0])
     t.repeat_rows(0,3)
+def et(s):
+    t=clock(s)
+    return eastern(t).strftime('%Y-%m-%d %H:%M %Z') if t else ''
 def fmt(s):return s[:19].replace('T',' ') if s else ''
 tab('Overview','01    |    Daily discovery pilot     /     23 selected employers',
-    'US feed snapshot ending '+fmt(end.isoformat())+' UTC. A listed posting can close at any time.',
+    'US snapshot ending '+fmt(end.isoformat())+' UTC, '+et(end.isoformat())+'. A listed posting can close at any time.',
     ['Measure','Count','How to read this result'],[39,14,94],[
     ['Employer configuration',len(cfg),'11 needing validation, 10 browser cases and 2 missing original dates.'],
-    ['Feed sources observed',len({x['i'] for x in us}),'Flexport and DataLab USA. Check the Collections tab for successful reads and observation times.'],
+    ['Feed sources observed',len({x['i'] for x in us}),'Feeds and full boards with at least one US row. Check the Collections tab for successful reads and observation times.'],
     ['US postings',len(us),'Explicit US location or country. Warehouse names without country evidence stay outside this total.'],
     ['US requisition or ID groups',len(groups),'Shared requisitions can span multiple roles. Compare titles before treating groups as distinct vacancies.'],
     ['US original timestamps',sum(bool(clock(r['original'])) for r in us),'Greenhouse first_published is specific to a board posting. It does not establish the first opening of the underlying requisition.'],
@@ -52,31 +56,40 @@ tab('Overview','01    |    Daily discovery pilot     /     23 selected employers
 res=[]
 for i,c in cfg.items():
     a=[r for r in allrows if r['i']==i];v=[r for r in us if r['i']==i]
-    scope='Feed' if c['feed'] else ('Detail only' if a else 'No read')
-    why=c['review'] or ('Explicit first publication per posting' if i==80 else 'Created time excluded. Posting ID only' if i==63 else 'Known page only. Discovery unproven')
+    scope='Feed' if c['feed'] else 'Full board' if any(r['i']==i and r['scope']=='board' for r in runs) else ('Detail only' if a else 'No read')
+    why=c['review'] or ('Explicit first publication per posting' if i==80 else 'Created time excluded. Posting ID only' if i==63 else 'Whole board read. No verified publication time' if scope=='Full board' else 'Known page only. Discovery unproven')
     if not a:why='No stored observations for this employer'
     cand_n=d.execute('select count(*) from candidates where i=?',(i,)).fetchone()[0]
     if i==13 and d.execute('select count(*) from candidates where i=13 and first_seen is null').fetchone()[0]==40:why+=' • 2 pages of 20 links, no overlap'
     elif cand_n and not c['feed']:why+=f' • {cand_n} discovery links'
-    res.append([c['name'],c['platform'],c['cohort'],scope,sum(r['i']==i for r in runs),len(a),len(v) if c['feed'] else None,
+    res.append([c['name'],c['platform'],c['cohort'],scope,sum(r['i']==i for r in runs),len(a),len(v) if scope in ('Feed','Full board') else None,
       sum(bool(r['req']) for r in a),sum(bool(r['description']) for r in a),sum(bool(r['apply']) for r in a),
       sum(bool(r['original']) for r in a),sum(bool(r['updated']) for r in a),a[0]['date_label'] if a else '',
-      'Post timestamp' if any(x['original'] for x in a) else 'No','Feed IDs' if c['feed'] and a else 'Link pilot' if cand_n and a else 'Unproven',why,c['feed'] or c['sample']])
+      'Post timestamp' if any(x['original'] for x in a) else 'No','Feed IDs' if c['feed'] and a else 'Board IDs' if scope=='Full board' else 'Link pilot' if cand_n and a else 'Unproven',why,c['feed'] or c['sample']])
 tab('Employer tests','02    |    Retrieval evidence by employer','Field counts cover stored rows, including international listings. Body means content present. A captured application route may require login. No application was started.',
     ['Pilot employer','Platform','Prior class','Scope','Reads','Stored','US feed listed','Req IDs','Bodies','Apply routes','Original times','Updates','Raw date evidence','Strict 24h','Tracking','Qualification','Source'],[30,22,25,15,10,10,12,10,10,11,12,12,31,16,16,40,15],res,64)
 def jobs(name,rows,hint):
     tab(name,name+'    /    '+str(len(rows))+' records',hint,
-        ['Company','Title','Location','Job','Apply route','Req','Posting ID','First published UTC','Updated UTC','First seen UTC','Last seen UTC','Status','Event','Date classification','Review','Source date label','Description / page text'],
-        [25,39,36,14,14,16,23,23,23,23,23,15,16,28,28,30,85],
-        [[x['company'],x['title'],x['location'],x['detail'],x['apply'],x['req'],x['pid'],fmt(x['original']),fmt(x['updated']),fmt(x['first_seen']),fmt(x['last_seen']),x['status'],x['event'],x['reliability'],x['review'],x['date_label'],x['description']] for x in rows],65)
+        ['Company','Title','Location','Job','Apply route','Req','Posting ID','First published UTC','First published New York','Updated UTC','First seen UTC','Last seen UTC','Status','Event','Date classification','Review','Source date label','Employment','Arrangement','Description / page text'],
+        [25,39,36,14,14,16,23,23,23,23,23,23,15,16,28,28,30,16,16,85],
+        [[x['company'],x['title'],x['location'],x['detail'],x['apply'],x['req'],x['pid'],fmt(x['original']),et(x['original']),fmt(x['updated']),fmt(x['first_seen']),fmt(x['last_seen']),x['status'],x['event'],x['reliability'],x['review'],x['date_label'],x['employment'],x['arrangement'],x['description']] for x in rows],65)
 jobs('Strict 24h',hot,'Window ending '+fmt(end.isoformat())+' UTC. Only explicit US postings with an original publication clock and timezone qualify.')
 jobs('US postings',us,'Full feed description text is in the last column. Expand the cell to read. Blank application links mean no separate verified route.')
+jobs('Held for review',[r for r in allrows if r['us'] and r['review'] and r['status']=='listed'],'Listed US postings kept out of the US and strict sheets until the reason in Review is resolved.')
 jobs('Page samples',samples,'Known detail pages only. Page text includes navigation and may contain placeholders. Source labels are preserved without assuming an original date.')
 tab('Groups','Requisition groups    /    US feeds','The fallback key uses posting ID where requisite identifiers are missing. Review multi-title groups.',
     ['Employer','Key','Postings','Titles','Locations','First seen UTC','Last seen UTC'],[23,42,13,60,54,24,24],
     [[cfg[r['i']]['name'],r['group_id'],r['postings'],' | '.join(sorted({x['title'] for x in us if x['i']==r['i'] and x['group_id']==r['group_id']})),r['locations'],fmt(r['first_seen']),fmt(r['last_seen'])] for r in groups],60)
 tab('Collections','Collection ledger','Recorded reads are successful observations or imported batches. Controlled test records use an isolated database.',
     ['Pilot employer','UTC time','Scope','Records','Events'],[39,35,16,12,55],[[cfg[r['i']]['name'],r['observed'],r['scope'],r['count'],str(dict(Counter(z[0] for z in d.execute('select event from events where i=? and observed=?',(r['i'],r['observed'])))))] for r in runs],32)
+failures=[]
+if os.getenv('SCOUT_QUEUE') and Path(os.environ['SCOUT_QUEUE']).exists():
+    with closing(sqlite3.connect(os.environ['SCOUT_QUEUE'],timeout=30)) as q:
+        if q.execute("select 1 from sqlite_master where name='failures'").fetchone():
+            failures=q.execute('select * from failures order by at desc').fetchall()
+tab('Failures','Failed or blocked collections','A failure is not evidence of zero jobs and never removes a stored job.',
+    ['Run','Pilot employer','UTC time','Reason'],[24,39,24,110],
+    [[run,cfg[i]['name'] if i in cfg else i,fmt(at),error] for run,i,at,error in failures],48)
 m=[]
 for file,mode in [('benchmark.json','Captured feed replay'),('http.json','Direct HTTP')]:
     b=read(file)

@@ -10,9 +10,10 @@ from html.parser import HTMLParser
 ROOT=Path(__file__).resolve().parent
 def clock(s):
     if not s or not isinstance(s,str): return None
-    try: v=datetime.fromisoformat(s)
-    except ValueError: return None
-    return v.astimezone(timezone.utc) if v.tzinfo and 'T' in s else None
+    try:
+        v=datetime.fromisoformat(s)
+        return v.astimezone(timezone.utc) if v.tzinfo and 'T' in s else None
+    except (ValueError,OverflowError): return None
 
 def recent(first,end):
     t=clock(first)

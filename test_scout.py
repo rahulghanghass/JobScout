@@ -38,6 +38,17 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.d.execute('select postings from vacancies').fetchone()[0],2)
         self.push(2,dict(self.a,posting_id='d'))
         self.assertEqual(self.row('d')['event'],'potential repost')
+    def test_distinct_job_on_a_shared_requisition_is_new(self):
+        b=dict(self.a,posting_id='b',title='B',first_published='2026-12-02T09:00:00Z')
+        self.push(1,self.a)
+        self.push(2,self.a,b)
+        self.assertEqual((self.row('b')['event'],self.row('b')['review']),('new',''))
+        self.assertTrue(strict(self.row('b'),clock('2026-12-02T10:00:00Z')))
+        # The same requisition coming back under a new title after the old posting left is a possible repost.
+        self.push(3,b,dict(self.a,posting_id='c',title='C',first_published='2026-12-03T09:00:00Z'))
+        self.assertEqual(self.row('c')['event'],'potential repost')
+        self.assertTrue(self.row('c')['reliability'].startswith('Potential repost'))
+        self.assertFalse(strict(self.row('c'),clock('2026-12-03T10:00:00Z')))
     def test_timing(self):
         end=clock('2026-12-13T10:00:00Z')
         for stamp,want in [('2026-12-12T10:00:00Z',False),('2026-12-13T05:00:00-05:00',True),

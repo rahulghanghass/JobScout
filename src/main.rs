@@ -1,6 +1,8 @@
-//! Pilot feed collector. Reads only the two allowlisted public feeds (and, with
-//! `--browser`, the configured detail probes through `browser.py`), checkpoints
-//! each normalized employer batch in SQLite and hands it to `history.py stdin`.
+//! Pilot collector. Reads the two allowlisted public feeds, with `--boards` the full
+//! Workday, Oracle and iCIMS boards, and with `--browser` the remaining detail probes
+//! through `browser.py`. Checkpoints each employer batch in SQLite and hands it to
+//! `history.py stdin`.
+mod boards;
 use anyhow::{bail, ensure, Context, Result};
 use futures::{stream, StreamExt};
 use governor::{DefaultDirectRateLimiter, Quota, RateLimiter};
@@ -12,17 +14,23 @@ use std::{
     collections::{HashMap, HashSet},
     env, fmt,
     future::Future,
-    process::Stdio,
+    process::{Output, Stdio},
     sync::Arc,
     time::Duration,
 };
-use tokio::{io::AsyncWriteExt, process::Command, time::sleep};
+use tokio::{
+    io::AsyncWriteExt,
+    process::{Child, Command},
+    time::{sleep, timeout},
+};
 use tracing::{error, info, warn};
 
 /// Hard cap on a decoded feed body. The legacy research script used the same 25 MB cap.
 const MAX_BODY_BYTES: usize = 25 * 1024 * 1024;
 /// Exit status used by `history.py stdin` when it rejects a snapshot as invalid.
 const HISTORY_REJECTED: i32 = 3;
+const HISTORY_LIMIT: Duration = Duration::from_secs(120);
+const BROWSER_LIMIT: Duration = Duration::from_secs(300);
 /// The only network feeds this pilot may contact. Never widened by configuration.
 const PILOT_FEEDS: [(i64, &str); 2] = [
     (
@@ -38,6 +46,8 @@ struct Employer {
     platform: String,
     feed: String,
     sample: String,
+    board: String,
+    review: String,
     seconds: u64,
 }
 impl Employer {
@@ -51,19 +61,22 @@ impl Employer {
         Ok(u.host_str().context("host")?.to_lowercase())
     }
 }
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, Default)]
 struct Job {
     posting_id: String,
     title: String,
     company: Option<String>,
-    location: String,
-    explicit_us: bool,
+    location: Option<String>,
+    explicit_us: Option<bool>,
     requisition: Option<String>,
-    description: String,
+    description: Option<String>,
     detail: String,
     apply: Option<String>,
     first_published: Option<String>,
     updated: Option<String>,
+    date_label: Option<String>,
+    employment_type: Option<String>,
+    work_arrangement: Option<String>,
 }
 fn opt(v: &Value) -> Option<String> {
     v.as_str().map(str::to_owned)
@@ -101,14 +114,16 @@ impl Adapter for Greenhouse {
                     posting_id: j["id"].as_u64().context("id")?.to_string(),
                     title: val(&j["title"]),
                     company: opt(&j["company_name"]),
-                    explicit_us: lower.contains("united states") || lower.contains("u.s. remote"),
-                    location,
+                    explicit_us: Some(
+                        lower.contains("united states") || lower.contains("u.s. remote"),
+                    ),
+                    location: Some(location),
                     requisition: opt(&j["requisition_id"]),
-                    description,
+                    description: Some(description),
                     detail: val(&j["absolute_url"]),
-                    apply: None,
                     first_published: opt(&j["first_published"]),
                     updated: opt(&j["updated_at"]),
+                    ..Job::default()
                 })
             })
             .collect()
@@ -138,15 +153,14 @@ impl Adapter for Lever {
                 Ok(Job {
                     posting_id: opt(&j["id"]).context("id")?,
                     title: val(&j["text"]),
-                    company: None,
-                    location: val(&j["categories"]["location"]),
-                    explicit_us: val(&j["country"]).eq_ignore_ascii_case("us"),
-                    requisition: None,
-                    description: parts.join("\n"),
+                    location: opt(&j["categories"]["location"]),
+                    explicit_us: Some(val(&j["country"]).eq_ignore_ascii_case("us")),
+                    description: Some(parts.join("\n")),
                     detail: val(&j["hostedUrl"]),
                     apply: opt(&j["applyUrl"]),
-                    first_published: None,
-                    updated: None,
+                    employment_type: opt(&j["categories"]["commitment"]),
+                    work_arrangement: opt(&j["workplaceType"]),
+                    ..Job::default()
                 })
             })
             .collect()
@@ -192,9 +206,26 @@ impl fmt::Display for TransportError {
     }
 }
 impl std::error::Error for TransportError {}
+/// The server or network declined a request. Status 0 means no HTTP response.
+#[derive(Debug)]
+struct Refused {
+    status: u16,
+    message: String,
+}
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+impl std::error::Error for Refused {}
 
 trait Transport: Sync {
-    fn fetch(&self, url: &str) -> impl Future<Output = Result<Response, TransportError>> + Send;
+    /// GET, or POST when a JSON body is given.
+    fn fetch(
+        &self,
+        url: &str,
+        body: Option<&Value>,
+    ) -> impl Future<Output = Result<Response, TransportError>> + Send;
 }
 
 struct HttpTransport {
@@ -243,13 +274,12 @@ fn classify(e: &reqwest::Error) -> TransportError {
     }
 }
 impl Transport for HttpTransport {
-    async fn fetch(&self, url: &str) -> Result<Response, TransportError> {
-        let mut r = self
-            .client
-            .get(url)
-            .send()
-            .await
-            .map_err(|e| classify(&e))?;
+    async fn fetch(&self, url: &str, body: Option<&Value>) -> Result<Response, TransportError> {
+        let req = match body {
+            Some(b) => self.client.post(url).json(b),
+            None => self.client.get(url),
+        };
+        let mut r = req.send().await.map_err(|e| classify(&e))?;
         let status = r.status().as_u16();
         let headers = r
             .headers()
@@ -294,8 +324,65 @@ const LIVE_POLICY: RetryPolicy = RetryPolicy {
     backoff: Duration::from_secs(4),
 };
 
-/// Fetch one allowlisted feed. 403/429/redirects/Retry-After stop immediately;
-/// timeouts, connection failures and 502/503/504 are retried with backoff.
+/// Timeouts, connection failures and 502/503/504 are retried with backoff. Every
+/// other response, including 403, 429, redirects and Retry-After, is returned at once.
+async fn request<T: Transport>(
+    t: &T,
+    e: &Employer,
+    url: &str,
+    body: Option<&Value>,
+    gate: &DefaultDirectRateLimiter,
+    policy: RetryPolicy,
+) -> Result<Response> {
+    let refused = |message| Refused { status: 0, message };
+    let mut last = String::new();
+    for n in 0..policy.attempts {
+        gate.until_ready().await;
+        match t.fetch(url, body).await {
+            Ok(r)
+                if [502, 503, 504].contains(&r.status)
+                    && !r.headers.contains_key("retry-after") =>
+            {
+                warn!(status = r.status, i = e.i, attempt = n + 1, "transient");
+                last = format!("HTTP {}", r.status);
+            }
+            Ok(r) => return Ok(r),
+            Err(x @ (TransportError::Timeout(_) | TransportError::Connect(_))) => {
+                warn!(error = %x, i = e.i, attempt = n + 1, "transport");
+                last = x.to_string();
+            }
+            Err(x) => bail!(refused(format!(
+                "employer {}: {x}; stopped without retry",
+                e.i
+            ))),
+        }
+        if n + 1 < policy.attempts {
+            sleep(policy.backoff * (1u32 << n)).await
+        }
+    }
+    bail!(refused(format!(
+        "employer {}: retry limit after {} attempts, last error {last}",
+        e.i, policy.attempts
+    )))
+}
+fn expect_ok(r: Response, e: &Employer) -> Result<Response> {
+    if r.status == 200 {
+        return Ok(r);
+    }
+    let after = r
+        .headers
+        .get("retry-after")
+        .map(|v| format!(" (Retry-After: {v})"))
+        .unwrap_or_default();
+    bail!(Refused {
+        status: r.status,
+        message: format!(
+            "employer {}: HTTP {}{after} stopped without retry",
+            e.i, r.status
+        ),
+    })
+}
+/// Fetch one allowlisted feed.
 async fn fetch_feed<T: Transport>(
     t: &T,
     e: &Employer,
@@ -307,53 +394,14 @@ async fn fetch_feed<T: Transport>(
         "employer {}: outside pilot feed allowlist",
         e.i
     );
-    let mut last = String::new();
-    for n in 0..policy.attempts {
-        gate.until_ready().await;
-        match t.fetch(&e.feed).await {
-            Ok(r) if r.status == 200 => {
-                ensure!(
-                    !r.headers.contains_key("link"),
-                    "employer {}: Link header present, check pagination",
-                    e.i
-                );
-                return serde_json::from_slice(&r.body)
-                    .with_context(|| format!("employer {}: response is not valid JSON", e.i));
-            }
-            Ok(r)
-                if [502, 503, 504].contains(&r.status)
-                    && !r.headers.contains_key("retry-after") =>
-            {
-                warn!(status = r.status, i = e.i, attempt = n + 1, "transient");
-                last = format!("HTTP {}", r.status);
-            }
-            Ok(r) => {
-                let after = r
-                    .headers
-                    .get("retry-after")
-                    .map(|v| format!(" (Retry-After: {v})"))
-                    .unwrap_or_default();
-                bail!(
-                    "employer {}: HTTP {}{after} stopped without retry",
-                    e.i,
-                    r.status
-                )
-            }
-            Err(x @ (TransportError::Timeout(_) | TransportError::Connect(_))) => {
-                warn!(error = %x, i = e.i, attempt = n + 1, "transport");
-                last = x.to_string();
-            }
-            Err(x) => bail!("employer {}: {x}; stopped without retry", e.i),
-        }
-        if n + 1 < policy.attempts {
-            sleep(policy.backoff * (1u32 << n)).await
-        }
-    }
-    bail!(
-        "employer {}: retry limit after {} attempts, last error {last}",
-        e.i,
-        policy.attempts
-    )
+    let r = expect_ok(request(t, e, &e.feed, None, gate, policy).await?, e)?;
+    ensure!(
+        !r.headers.contains_key("link"),
+        "employer {}: Link header present, check pagination",
+        e.i
+    );
+    serde_json::from_slice(&r.body)
+        .with_context(|| format!("employer {}: response is not valid JSON", e.i))
 }
 
 type Gates = HashMap<String, Arc<DefaultDirectRateLimiter>>;
@@ -382,6 +430,13 @@ fn python() -> Command {
     cmd.env("PYTHONUTF8", "1").kill_on_drop(true);
     cmd
 }
+/// Wait for a child process; dropping it on timeout kills it (`kill_on_drop`).
+async fn finish(child: Child, limit: Duration, what: &str) -> Result<Output> {
+    match timeout(limit, child.wait_with_output()).await {
+        Ok(out) => Ok(out?),
+        Err(_) => bail!("{what} timed out after {} s", limit.as_secs_f32()),
+    }
+}
 async fn init_queue(pool: &SqlitePool) -> Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS queue(k TEXT PRIMARY KEY,payload TEXT,done INTEGER)")
         .execute(pool)
@@ -391,6 +446,9 @@ async fn init_queue(pool: &SqlitePool) -> Result<()> {
     )
     .execute(pool)
     .await?;
+    sqlx::query("CREATE TABLE IF NOT EXISTS failures(run TEXT,i INTEGER,at TEXT,error TEXT)")
+        .execute(pool)
+        .await?;
     Ok(())
 }
 #[derive(Debug, PartialEq)]
@@ -425,9 +483,10 @@ async fn commit(pool: &SqlitePool, key: &str, payload: &str) -> Result<Outcome> 
         .spawn()
         .context("start history writer")?;
     let mut writer = p.stdin.take().context("stdin")?;
-    writer.write_all(payload.as_bytes()).await?;
+    // A write error means the writer already exited; its status and stderr say why.
+    let _ = timeout(HISTORY_LIMIT, writer.write_all(payload.as_bytes())).await;
     drop(writer);
-    let out = p.wait_with_output().await?;
+    let out = finish(p, HISTORY_LIMIT, "history writer").await?;
     let err = String::from_utf8_lossy(&out.stderr);
     let tail: String = err
         .trim()
@@ -463,6 +522,7 @@ async fn collect<T: Transport>(
     gate: &DefaultDirectRateLimiter,
     run: &str,
     policy: RetryPolicy,
+    known: &HashSet<(i64, String)>,
 ) -> Result<()> {
     let key = format!("{run}/{}", e.i);
     match sqlx::query_scalar::<_, i64>("SELECT done FROM queue WHERE k=?")
@@ -478,13 +538,19 @@ async fn collect<T: Transport>(
         Some(_) => bail!("employer {}: batch {key} is still pending", e.i),
         None => {}
     }
-    let data = if e.feed.is_empty() {
+    let data = if e.feed.is_empty() && boards::supported(e) {
+        boards::collect(t, e, gate, policy, known).await?
+    } else if e.feed.is_empty() {
         gate.until_ready().await;
-        let out = python()
+        let child = python()
             .arg("browser.py")
             .arg(e.i.to_string())
-            .output()
-            .await?;
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let what = format!("employer {}: browser", e.i);
+        let out = finish(child, BROWSER_LIMIT, &what).await?;
         ensure!(
             out.status.success(),
             "employer {}: browser failed: {}",
@@ -512,30 +578,27 @@ async fn collect<T: Transport>(
         Outcome::Quarantined(why) => bail!("employer {}: snapshot quarantined: {why}", e.i),
     }
 }
-/// Collect every selected employer, at most three at a time.
+/// Collect the given employers, at most three at a time.
 /// Returns the failing employer IDs with their errors.
 async fn collect_all<T: Transport>(
     pool: &SqlitePool,
     t: &T,
-    cfg: &[Employer],
+    cfg: &[&Employer],
     gates: &Gates,
     run: &str,
-    browser: bool,
     policy: RetryPolicy,
+    known: &HashSet<(i64, String)>,
 ) -> Vec<(i64, String)> {
-    let tasks = cfg
-        .iter()
-        .filter(|e| !e.feed.is_empty() || browser)
-        .map(|e| async move {
-            let result = match e.domain().ok().and_then(|h| gates.get(&h)) {
-                Some(g) => collect(pool, t, e, g, run, policy).await,
-                None => Err(anyhow::anyhow!("employer {}: no rate gate for host", e.i)),
-            };
-            result.err().map(|err| {
-                error!(i = e.i, error = %format!("{err:#}"), "collection failed");
-                (e.i, format!("{err:#}"))
-            })
-        });
+    let tasks = cfg.iter().map(|e| async move {
+        let result = match e.domain().ok().and_then(|h| gates.get(&h)) {
+            Some(g) => collect(pool, t, e, g, run, policy, known).await,
+            None => Err(anyhow::anyhow!("employer {}: no rate gate for host", e.i)),
+        };
+        result.err().map(|err| {
+            error!(i = e.i, error = %format!("{err:#}"), "collection failed");
+            (e.i, format!("{err:#}"))
+        })
+    });
     let mut failures: Vec<(i64, String)> = stream::iter(tasks)
         .buffer_unordered(3)
         .filter_map(|x| async move { x })
@@ -543,6 +606,25 @@ async fn collect_all<T: Transport>(
         .await;
     failures.sort();
     failures
+}
+
+/// Postings whose description is already stored, so it need not be read again.
+async fn known_postings(history: &std::path::Path) -> Result<HashSet<(i64, String)>> {
+    if !history.exists() {
+        return Ok(HashSet::new());
+    }
+    let opts = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(history)
+        .read_only(true)
+        .busy_timeout(Duration::from_secs(30));
+    let pool = SqlitePool::connect_with(opts).await?;
+    let rows = sqlx::query_as(
+        "SELECT i,pid FROM jobs WHERE description<>'' AND status IN ('listed','missing')",
+    )
+    .fetch_all(&pool)
+    .await?;
+    pool.close().await;
+    Ok(rows.into_iter().collect())
 }
 
 // ---------------------------------------------------------------- entry point
@@ -556,6 +638,7 @@ fn validate_config(cfg: &[Employer], original: &[Employer]) -> Result<()> {
                 && original.iter().any(|o| o.i == e.i
                     && o.platform == e.platform
                     && o.feed == e.feed
+                    && o.board == e.board
                     && o.sample == e.sample)),
         "pilot scope or route changed"
     );
@@ -603,11 +686,11 @@ async fn main() -> Result<()> {
     let ingest = args.get(1).map(String::as_str) == Some("ingest");
     ensure!(
         ingest || args.get(1).map(String::as_str) == Some("collect"),
-        "collect RUN_ID [--browser], replay or ingest RUN_ID"
+        "collect RUN_ID [--boards] [--browser], replay or ingest RUN_ID"
     );
     ensure!(
-        !ingest || (env::var_os("SCOUT_DB").is_some() && env::var_os("SCOUT_QUEUE").is_some()),
-        "ingest requires isolated paths"
+        env::var_os("SCOUT_DB").is_some() && env::var_os("SCOUT_QUEUE").is_some(),
+        "set SCOUT_DB and SCOUT_QUEUE; the bundled history.sqlite is a fixed baseline"
     );
     let run = args.get(2).context("unique run id")?;
     ensure!(
@@ -617,7 +700,7 @@ async fn main() -> Result<()> {
                 .all(|x| x.is_ascii_alphanumeric() || x == '-' || x == '_'),
         "invalid run ID"
     );
-    let filename = env::var("SCOUT_QUEUE").unwrap_or_else(|_| "checkpoints.db".to_owned());
+    let filename = env::var("SCOUT_QUEUE")?;
     let _lock = lock_queue(&filename)?;
     let opts = sqlx::sqlite::SqliteConnectOptions::new()
         .filename(&filename)
@@ -630,8 +713,7 @@ async fn main() -> Result<()> {
     sqlx::query("CREATE TABLE IF NOT EXISTS binding(id INTEGER PRIMARY KEY,history TEXT)")
         .execute(&pool)
         .await?;
-    let history = std::env::current_dir()?
-        .join(env::var("SCOUT_DB").unwrap_or_else(|_| "history.sqlite".to_owned()));
+    let history = std::env::current_dir()?.join(env::var("SCOUT_DB")?);
     let path = history.to_string_lossy().to_string();
     sqlx::query("INSERT OR IGNORE INTO binding VALUES(1,?)")
         .bind(&path)
@@ -686,9 +768,31 @@ async fn main() -> Result<()> {
     } else {
         let transport = HttpTransport::new(MAX_BODY_BYTES)?;
         let gates = build_gates(&cfg)?;
-        let browser = args.iter().any(|x| x == "--browser");
-        failures
-            .extend(collect_all(&pool, &transport, &cfg, &gates, run, browser, LIVE_POLICY).await);
+        let flag = |name| args.iter().any(|x| x == name);
+        let chosen: Vec<&Employer> = cfg
+            .iter()
+            .filter(|e| {
+                !e.feed.is_empty()
+                    || flag(if boards::supported(e) {
+                        "--boards"
+                    } else {
+                        "--browser"
+                    })
+            })
+            .collect();
+        let known = known_postings(&history).await?;
+        failures.extend(
+            collect_all(&pool, &transport, &chosen, &gates, run, LIVE_POLICY, &known).await,
+        );
+    }
+    for (i, error) in &failures {
+        sqlx::query("INSERT INTO failures VALUES(?,?,?,?)")
+            .bind(run)
+            .bind(i)
+            .bind(chrono::Utc::now().to_rfc3339())
+            .bind(error)
+            .execute(&pool)
+            .await?;
     }
     let ids: Vec<i64> = failures.iter().map(|f| f.0).collect();
     ensure!(
@@ -700,7 +804,7 @@ async fn main() -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::{
         collections::VecDeque,
@@ -729,12 +833,12 @@ mod tests {
             .unwrap();
             assert_eq!(jobs.len(), if i == 80 { 227 } else { 14 });
             assert_eq!(
-                jobs.iter().filter(|j| j.explicit_us).count(),
+                jobs.iter().filter(|j| j.explicit_us == Some(true)).count(),
                 if i == 80 { 103 } else { 14 }
             );
             assert!(jobs
                 .iter()
-                .all(|j| !j.description.is_empty() && j.detail.starts_with("https://")));
+                .all(|j| j.description.as_deref() != Some("") && j.detail.starts_with("https://")));
             assert!(jobs
                 .iter()
                 .all(|j| j.first_published.is_some() == (i == 80)));
@@ -772,7 +876,7 @@ mod tests {
         let j = Greenhouse::parse(&v).unwrap();
         assert_eq!(j[0].first_published.as_deref(), Some("13/12/2026"));
         assert!(j[0].updated.is_none());
-        assert_eq!(j[0].description, "<p>x</p>");
+        assert_eq!(j[0].description.as_deref(), Some("<p>x</p>"));
     }
     #[test]
     fn failed_pagination_and_repeated_cursors_are_refused() {
@@ -789,12 +893,12 @@ mod tests {
     }
 
     // ---- injected transport
-    struct Mock {
+    pub struct Mock {
         script: Mutex<VecDeque<Result<Response, TransportError>>>,
-        calls: AtomicUsize,
+        pub calls: AtomicUsize,
     }
     impl Mock {
-        fn new(items: Vec<Result<Response, TransportError>>) -> Self {
+        pub fn new(items: Vec<Result<Response, TransportError>>) -> Self {
             Self {
                 script: Mutex::new(items.into()),
                 calls: AtomicUsize::new(0),
@@ -802,13 +906,13 @@ mod tests {
         }
     }
     impl Transport for Mock {
-        async fn fetch(&self, _url: &str) -> Result<Response, TransportError> {
+        async fn fetch(&self, _: &str, _: Option<&Value>) -> Result<Response, TransportError> {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let next = self.script.lock().unwrap().pop_front();
             next.unwrap_or_else(|| Err(TransportError::Other("script exhausted".into())))
         }
     }
-    fn status(code: u16, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
+    pub fn status(code: u16, headers: &[(&str, &str)]) -> Result<Response, TransportError> {
         Ok(Response {
             status: code,
             headers: headers
@@ -818,7 +922,7 @@ mod tests {
             body: b"{}".to_vec(),
         })
     }
-    fn ok(body: &Value) -> Result<Response, TransportError> {
+    pub fn ok(body: &Value) -> Result<Response, TransportError> {
         Ok(Response {
             status: 200,
             headers: HashMap::new(),
@@ -828,10 +932,13 @@ mod tests {
     fn pilot() -> Vec<Employer> {
         serde_json::from_str(include_str!("../employers.json")).unwrap()
     }
-    fn flexport() -> Employer {
-        pilot().into_iter().find(|e| e.i == 80).unwrap()
+    pub fn employer(i: i64) -> Employer {
+        pilot().into_iter().find(|e| e.i == i).unwrap()
     }
-    const FAST: RetryPolicy = RetryPolicy {
+    fn flexport() -> Employer {
+        employer(80)
+    }
+    pub const FAST: RetryPolicy = RetryPolicy {
         attempts: 3,
         backoff: Duration::from_millis(1),
     };
@@ -1023,7 +1130,9 @@ mod tests {
             status(403, &[]),
             Err(TransportError::Tls("handshake".into())),
         ]);
-        let failures = collect_all(&pool, &m, &cfg, &gates, "t1", false, FAST).await;
+        let feeds: Vec<&Employer> = cfg.iter().filter(|e| !e.feed.is_empty()).collect();
+        let none = HashSet::new();
+        let failures = collect_all(&pool, &m, &feeds, &gates, "t1", FAST, &none).await;
         assert_eq!(
             failures.iter().map(|f| f.0).collect::<Vec<_>>(),
             vec![63, 80]
@@ -1043,7 +1152,16 @@ mod tests {
             .unwrap();
         let m = Mock::new(vec![]);
         let e = flexport();
-        let r = collect(&pool, &m, &e, &gate(Duration::from_millis(1)), "t1", FAST).await;
+        let r = collect(
+            &pool,
+            &m,
+            &e,
+            &gate(Duration::from_millis(1)),
+            "t1",
+            FAST,
+            &none,
+        )
+        .await;
         assert!(format!("{:#}", r.unwrap_err()).contains("quarantined"));
         assert_eq!(m.calls.load(Ordering::SeqCst), 0);
     }
@@ -1070,32 +1188,32 @@ mod tests {
         declared.extend(vec![b'x'; 5000]);
         let a = serve_once(declared).await;
         assert!(matches!(
-            t.fetch(&format!("http://{a}/")).await,
+            t.fetch(&format!("http://{a}/"), None).await,
             Err(TransportError::TooLarge(5000))
         ));
         let mut streamed = b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n".to_vec();
         streamed.extend(vec![b'x'; 5000]);
         let a = serve_once(streamed).await;
         assert!(
-            matches!(t.fetch(&format!("http://{a}/")).await, Err(TransportError::TooLarge(n)) if n > 1000)
+            matches!(t.fetch(&format!("http://{a}/"), None).await, Err(TransportError::TooLarge(n)) if n > 1000)
         );
         let a = serve_once(
             b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]".to_vec(),
         )
         .await;
-        let r = t.fetch(&format!("http://{a}/")).await.unwrap();
+        let r = t.fetch(&format!("http://{a}/"), None).await.unwrap();
         assert_eq!((r.status, r.body), (200, b"[]".to_vec()));
     }
     #[tokio::test]
     async fn http_retry_after_and_redirects_are_surfaced() {
         let t = HttpTransport::new(1000).unwrap();
         let a = serve_once(b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()).await;
-        let r = t.fetch(&format!("http://{a}/")).await.unwrap();
+        let r = t.fetch(&format!("http://{a}/"), None).await.unwrap();
         assert_eq!(r.status, 429);
         assert_eq!(r.headers.get("retry-after").map(String::as_str), Some("60"));
         let a = serve_once(b"HTTP/1.1 302 Found\r\nLocation: https://login.invalid/\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec()).await;
         assert_eq!(
-            t.fetch(&format!("http://{a}/")).await.unwrap().status,
+            t.fetch(&format!("http://{a}/"), None).await.unwrap().status,
             302,
             "redirects are not followed"
         );
@@ -1106,12 +1224,24 @@ mod tests {
         let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let closed = l.local_addr().unwrap();
         drop(l);
-        let r = t.fetch(&format!("http://{closed}/")).await;
+        let r = t.fetch(&format!("http://{closed}/"), None).await;
         assert!(matches!(r, Err(TransportError::Connect(_))), "{r:?}");
         // A plain-text server behind an https URL fails the TLS handshake.
         let a = serve_once(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n[]".to_vec()).await;
-        let r = t.fetch(&format!("https://{a}/")).await;
+        let r = t.fetch(&format!("https://{a}/"), None).await;
         assert!(matches!(r, Err(TransportError::Tls(_))), "{r:?}");
+    }
+    #[tokio::test]
+    async fn hung_child_process_is_stopped() {
+        let child = python()
+            .args(["-c", "import time;time.sleep(60)"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        let r = finish(child, Duration::from_millis(200), "probe").await;
+        assert!(format!("{:#}", r.unwrap_err()).contains("probe timed out"));
+        assert!(start.elapsed() < Duration::from_secs(10));
     }
     #[test]
     fn config_scope_and_queue_lock_are_enforced() {
@@ -1129,6 +1259,9 @@ mod tests {
         let mut rerouted = orig.clone();
         rerouted[0].sample = "https://other.example.invalid/x".into();
         assert!(validate_config(&rerouted, &orig).is_err());
+        let mut reboarded = orig.clone();
+        reboarded[0].board = "https://other.example.invalid/x".into();
+        assert!(validate_config(&reboarded, &orig).is_err());
 
         let dir = std::env::temp_dir().join(format!("jobscout_lock_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
