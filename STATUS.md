@@ -13,6 +13,7 @@ Ready for a limited supervised pilot. Not certified for unattended daily use, be
 - **Shared boards.** Every shared board that can be read has reviewed company names. Held jobs fell from 7,044 to 4,975.
 - **Matching.** 3,248 US jobs with a relevant title were compared with the resume: 2 qualified, 1,775 below 80 points, 1,181 rejected, 290 for review. All qualified jobs were read by hand. The first reading found three false matches out of five, which led to JS-37 and JS-38.
 - **Personal shortlist.** Empty for the window of 13 and 14 December: none of its 40 recent jobs qualified. The two qualified jobs lie outside the window (one from 10 December, one without a posting date). They were delivered on 14 December in the second file, now named `Qualified_outside_window_DATE.xlsx`.
+- **Frozen copy for validation.** `C:\Users\rahul\JobScout-calendar`, branch `validation/calendar`, commit 8160992. Installed, built and tested offline. No live collection has run there.
 - **Relevance filter.** 9,156 of 17,192 US jobs have a clearly unrelated title or a licensed profession in it. They are stored, but neither described nor matched. 1,739 of them already had a description from before the filter. None of those had qualified, and the highest score was 71.
 - **Stable identifiers.** All 23,705 JobScout IDs of the pilot database are unchanged, including the nine without an official number.
 - Run pilot01 read all 60 supported employers without a failure: 49 whole boards, 6 partial lists and 5 known pages. It stored 23,696 jobs in about 1 hour 40 minutes.

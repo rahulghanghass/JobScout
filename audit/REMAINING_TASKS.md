@@ -11,7 +11,7 @@ Two versions run side by side. Each has its own folder and database.
 | Employers | 10 whole boards | All employers with a supported board |
 | What it proves | Stable daily collection, change tracking and the strict 24-hour rule | The calendar window, identifiers, partial lists and the personal shortlist |
 
-Day 1 of the audited version ran on 14 December 2026, 12:01 AM to 12:13 AM New York time: 10 of 10 boards, 4,029 jobs, 438 in the US sheet. Continue with `val-day02`. Day 1 of the current version has not run yet.
+Day 1 of the audited version ran on 14 December 2026, 12:01 AM to 12:13 AM New York time: 10 of 10 boards, 4,029 jobs, 438 in the US sheet. Continue with `val-day02`. Day 1 of the current version has not run yet. Its folder is frozen at commit 8160992, built, and passed the offline checks.
 
 In the same PowerShell window, set `$env:SCOUT_MAX_DETAILS = "50"` before the command for the current version. One run then takes about three hours. With the default of 200 descriptions per employer the first runs can take more than six hours, because all Workday employers share one request every five seconds. Keep the same value for all five days.
 

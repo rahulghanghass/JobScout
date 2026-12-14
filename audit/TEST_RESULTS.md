@@ -9,6 +9,7 @@
 | Python unittest | 98 passed, 31 of them new |
 | JobScout.cmd demo | passed: 262 jobs, 129 US, 90 groups, 25 runs, 503 events |
 | JobScout.cmd parity | passed, recovery included |
+| Frozen copy JobScout-calendar, commit 8160992: install, integrity, build with 45 Rust tests and parity, demo with 98 Python tests | all passed, nothing collected |
 
 | Live run, folder `match` | Result |
 |---|---|
