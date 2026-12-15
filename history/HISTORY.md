@@ -111,3 +111,9 @@ The conversations that did this work, in readable form, are in `history/sessions
 | `2026-12-14_audit-to-sitemap.md` | Phases 1 to 6: audit, development, matching, validation, Capital One correction and sitemap reader |
 
 They keep every request and reply and each tool step with its description and the start of its command. Left out: tool output, reasoning, personal email addresses, phone numbers, the resume file, its owner's name and the details quoted from it, and conversations about other projects. The steps before the audit (section 0) were done before these sessions and are known only from the commits.
+
+## 7. History kept up to date, 15 December
+
+- `fcd0bb7`: this file. `6a30dbb`: redacted session transcripts in `history/sessions/`.
+- From now on every finished task adds a section here, refreshes the transcripts and is pushed to GitHub.
+- `history/clean.py` builds a transcript: `python history/clean.py SESSION.jsonl OUT.md "TITLE"`. It keeps requests, replies and tool steps, drops tool output and reasoning, and removes personal email addresses, phone numbers, the resume file, its owner's name and resume details.
