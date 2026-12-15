@@ -8,3 +8,4 @@ checkpoints.db
 
 .tools/
 private/
+history/claude-code/
