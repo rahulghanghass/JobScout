@@ -100,3 +100,14 @@ See `audit/REMAINING_TASKS.md`. In short:
 3. Permission or an official feed for restricted employers.
 4. Readers for Dayforce, Cornerstone, NEOGOV and Taleo Business Edition, where site rules allow.
 5. A daily schedule with failure alerts and database backup.
+
+## Session transcripts
+
+The conversations that did this work, in readable form, are in `history/sessions/`:
+
+| File | Covers |
+|---|---|
+| `2026-12-13_skill-install.md` | Installing the code-correct skill |
+| `2026-12-14_audit-to-sitemap.md` | Phases 1 to 6: audit, development, matching, validation, Capital One correction and sitemap reader |
+
+They keep every request and reply and each tool step with its description and the start of its command. Left out: tool output, reasoning, personal email addresses, phone numbers, the resume file, its owner's name and the details quoted from it, and conversations about other projects. The steps before the audit (section 0) were done before these sessions and are known only from the commits.
