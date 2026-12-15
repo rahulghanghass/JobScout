@@ -7,6 +7,7 @@ def scrub(t):
     t=re.sub(r'\(?\+?1?[ .-]?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}','[phone removed]',t)
     t=re.sub(r'rahul[ _]?singh[ _]?ghanghas','[name]',t,flags=re.I)
     t=re.sub(r'ghanghas\w*','[name]',t,flags=re.I)
+    t=re.sub(r'anshu[ -]?website|rsg[ -]?nexus|anshu|nexus|udyam[\w-]*','[other project]',t,flags=re.I)
     t=re.sub(r'currently \d+(\.\d+)? years','currently [n] years',t)
     t=re.sub(r'[^.\n]*\b[Yy]our resume (shows|lists)[^.\n]*\.','[resume detail removed]',t)
     t=re.sub(r'<system-reminder>.*?</system-reminder>','',t,flags=re.S)

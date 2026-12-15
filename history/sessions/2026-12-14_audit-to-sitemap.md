@@ -3501,14 +3501,14 @@ It goes in order:
 
 Each step lists what you asked for, the commits, the measured results and the decisions. It ends with the open work. The integrity check still passes.
 
-I did not upload the raw conversation files in `history/claude-code/`, which are about 63 MB. They are still on your computer, and I added that folder to `.gitignore` so it isn't pushed by accident. They contain your resume and personal details, plus conversations about two other projects (the Anshu website and RSG Nexus).
+I did not upload the raw conversation files in `history/claude-code/`, which are about 63 MB. They are still on your computer, and I added that folder to `.gitignore` so it isn't pushed by accident. They contain your resume and personal details, plus conversations about two other projects (the [other project] and [other project]).
 
 If you want those raw files on GitHub too, tell me and I'll remove that line and push them. Two of them are 19 and 22 MB, under GitHub's 100 MB limit per file.
 
 
 ### User · 2026-12-15 06:38 UTC
 
-They contain your resume and personal details, plus conversations about two other projects (the Anshu website and RSG Nexus). skip theses and any irrelevant info about these
+They contain your resume and personal details, plus conversations about two other projects (the [other project] and [other project]). skip theses and any irrelevant info about these
 
 - *Bash*: See which sessions belong to which project
   `cd /c/Users/rahul/jobSCOU/history/claude-code; find . -type f | sed 's|/[^/]*$||' | sort | uniq -c; ls -la */*.jsonl | awk '{print $5,$9}'; for f in C--Users-rahul/*.jsonl; do echo "== $f"; ../../.venv/Scripts/python.exe - "$f" <<'E' import json,sys n=0 for l in open(sys.argv[1],encoding='utf8'):   `
@@ -3526,7 +3526,7 @@ They contain your resume and personal details, plus conversations about two othe
 I'm building cleaned copies of only the JobScout conversations, with personal details removed, and now checking them for anything sensitive that slipped through.
 
 - *Bash*: Search the cleaned transcripts for sensitive words
-  `cd /c/Users/rahul/AppData/Local/Temp/claude/s/450546595583/scratchpad/hist; grep -c -i resume *.md; grep -o -iE ".{60}(visa|\bopt\b|stem opt|h-1b|f-1|citizen|green card|work authoriz|bachelor|master'?s|gpa|salary|linkedin|udyam|anshu|nexus|phone removed|email removed).{60}" *.md | sort | uniq -c | s`
+  `cd /c/Users/rahul/AppData/Local/Temp/claude/s/450546595583/scratchpad/hist; grep -c -i resume *.md; grep -o -iE ".{60}(visa|\bopt\b|stem opt|h-1b|f-1|citizen|green card|work authoriz|bachelor|master'?s|gpa|salary|linkedin|[other project]|[other project]|[other project]|phone removed|email removed).{`
 - *Bash*: Review every resume mention in the cleaned transcript
   `cd /c/Users/rahul/AppData/Local/Temp/claude/s/450546595583/scratchpad/hist; grep -n -i "resume" 2026-12-14_audit-to-sitemap.md | cut -c1-260; grep -n -i -B2 -A6 "work authorization, which decides" 2026-12-14_audit-to-sitemap.md | cut -c1-400`
 - *Bash*: Inspect passages that quote resume content
@@ -3556,7 +3556,7 @@ The history now includes readable copies of the JobScout conversations, with per
 **What I left out:**
 - Your email addresses, phone numbers, name, the resume file path and the resume details quoted in replies.
 - Recruiter emails and phone numbers that came from job postings.
-- The other projects: the Anshu website, RSG Nexus and the Udyam/MSME conversation. That includes a third session that was saved in the JobScout folder.
+- The other projects: the [other project], [other project] and the [other project]/MSME conversation. That includes a third session that was saved in the JobScout folder.
 - The output of each step and my internal reasoning. That part is most of the 63 MB, and the resume content and fetched web pages were in it.
 
 The raw files stay on your computer in `history/claude-code/`, which Git ignores. The work before the audit (receiving the package and the first hardening) happened before these conversations, so it is recorded only from the commits.
@@ -3572,3 +3572,7 @@ keep the history updated after every task
 - *Bash*: Save the rule, add the cleaner and this step to the history, and push
 - *Bash*: Refresh this session's transcript, check redaction, and push
   `cd /c/Users/rahul/jobSCOU; .venv/Scripts/python.exe history/clean.py /c/Users/rahul/.claude/projects/c--Users-rahul-jobSCOU/06fd0a18-81a6-46d6-ada3-ca1d5221349d.jsonl history/sessions/2026-12-14_audit-to-sitemap.md "2026-12-13 to 15: audit, development, matching, validation, sitemap reader and histo`
+- *Bash*: Show the four matches
+  `cd /c/Users/rahul/jobSCOU; grep -n -oiE ".{80}(@gmail|[name]|[other project]|[other project]|[other project]).{60}" history/sessions/2026-12-14_audit-to-sitemap.md`
+- *Bash*: Also redact other project names, regenerate, and push
+  `cd /c/Users/rahul/jobSCOU; sed -i "s/    t=re.sub(r'[name]\\\\w\*','\[name\]',t,flags=re.I)/&\n    t=re.sub(r'[other project][ -]?website|rsg[ -]?[other project]|[other project]|[other project]|[other project][\\\\w-]*','[other project]',t,flags=re.I)/" history/clean.py; grep -n "other project" hist`
